@@ -76,7 +76,8 @@ def sh(cmd):
 
 def git_commit():
     c = sh(f"git -C {REPO} rev-parse --short HEAD") or "nogit"
-    if sh(f"git -C {REPO} status --porcelain --untracked-files=no"):
+    # results/ is excluded: appending to results/e2e.csv must not mark later runs as dirty
+    if sh(f"git -C {REPO} status --porcelain --untracked-files=no -- . ':!results'"):
         c += "-dirty"
     return c
 

@@ -51,6 +51,7 @@ def main():
                          world=world, mib=mb, median_ms=round(ms, 4), algbw_gbps=round(algbw, 3),
                          busbw_gbps=round(busbw, 3), torch=torch.__version__,
                          nccl=".".join(map(str, torch.cuda.nccl.version())),
+                         nccl_p2p_level=os.environ.get("NCCL_P2P_LEVEL", ""),
                          nccl_p2p_disable=os.environ.get("NCCL_P2P_DISABLE", ""),
                          nccl_shm_disable=os.environ.get("NCCL_SHM_DISABLE", ""),
                          p2p_access=torch.cuda.can_device_access_peer(0, 1) if torch.cuda.device_count() > 1 else ""))
