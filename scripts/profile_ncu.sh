@@ -3,17 +3,24 @@
 # Needs GPU performance-counter access (RmProfilingAdminOnly=0 or root); fails with
 # ERR_NVGPUCTRPERM otherwise.
 # Usage: scripts/profile_ncu.sh <config> <mode> [kernel-regex-key ...]
-#   keys: gelu_fwd gelu_bwd ln_fwd ln_bwd bias_reduce (default: all)
+#   eager keys: gelu_fwd gelu_bwd ln_fwd ln_bwd bias_reduce (default for eager/compile modes)
+#   fused keys: fused_ln_fwd fused_ln_bwd fused_gelu_fwd fused_gelu_bwd (default for fused modes)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CFG=${1:?config}; MODE=${2:?mode}; shift 2
-KEYS=${*:-gelu_fwd gelu_bwd ln_fwd ln_bwd bias_reduce}
+if [[ $MODE == fused* ]]; then DEF="fused_ln_fwd fused_ln_bwd fused_gelu_fwd fused_gelu_bwd"
+else DEF="gelu_fwd gelu_bwd ln_fwd ln_bwd bias_reduce"; fi
+KEYS=${*:-$DEF}
 declare -A RE=(
   [gelu_fwd]='regex:GeluCUDAKernelImpl'
   [gelu_bwd]='regex:GeluBackwardCUDAKernelImpl'
   [ln_fwd]='regex:vectorized_layer_norm_kernel'
   [ln_bwd]='regex:layer_norm_grad_input_kernel'
   [bias_reduce]='regex:reduce_kernel'
+  [fused_ln_fwd]='regex:residual_ln_fwd'
+  [fused_ln_bwd]='regex:residual_ln_bwd'
+  [fused_gelu_fwd]='regex:bias_gelu_fwd'
+  [fused_gelu_bwd]='regex:bias_gelu_bwd'
 )
 NCU=${NCU:-/usr/local/cuda-12.6/bin/ncu}
 export CUDA_VISIBLE_DEVICES=0
