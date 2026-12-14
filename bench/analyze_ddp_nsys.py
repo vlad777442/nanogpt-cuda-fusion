@@ -16,6 +16,8 @@ import glob
 import os
 import re
 import sqlite3
+import statistics
+import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STEPS = 20
@@ -59,9 +61,23 @@ def analyze(path):
     ov = intersect(nccl, comp)
     ms = 1e-6 / STEPS
     nccl_sum = sum(e - s for s, e, n in rows if n.startswith("nccl"))
+    # longest NCCL kernel of each step (steps approximated as equal slices of the window)
+    nk = [(s, e) for s, e, n in rows if n.startswith("nccl")]
+    span = (t1 - t0) / STEPS
+    longest = [max([e - s for s, e in nk if t0 + i * span <= s < t0 + (i + 1) * span] or [0])
+               for i in range(STEPS)]
     return dict(window=(t1 - t0) * ms, compute=length(comp) * ms, nccl=length(nccl) * ms,
                 overlap=ov * ms, exposed=(length(nccl) - ov) * ms, idle=((t1 - t0) - busy) * ms,
-                hidden_pct=100 * ov / max(length(nccl), 1), nccl_kernel_sum=nccl_sum * ms)
+                hidden_pct=100 * ov / max(length(nccl), 1), nccl_kernel_sum=nccl_sum * ms,
+                longest_nccl=statistics.median(longest) * 1e-6)
+
+
+def timed_median(cfg, mode, sync, prefix="M7c ddp"):
+    """Median of run medians of the matching timing runs, to check the profile is representative."""
+    import pandas as pd
+    df = pd.read_csv(os.path.join(REPO, "results", "e2e.csv"))
+    sel = df[(df["config"] == cfg) & df["note"].fillna("").str.startswith(f"{prefix}; ddp:{mode}:{sync};")]
+    return float(sel["step_ms_median"].median()) if len(sel) else float("nan")
 
 
 def main():
@@ -71,9 +87,13 @@ def main():
            "NCCL over SHM (GPUs on different NUMA nodes, no NVLink), 20 profiled steps after 20 warmup, "
            "bf16 autocast. All values are ms per step except %. NCCL kernel time includes waiting for the "
            "peer rank.\n",
-           "| config | mode | sync | rank | GPU window | compute | NCCL | NCCL hidden behind compute | "
-           "NCCL exposed | GPU idle | hidden % |",
-           "|---|---|---|---|---|---|---|---|---|---|---|"]
+           "`longest NCCL` = median over steps of the longest NCCL kernel in the step (compare with the "
+           "predicted all-reduce time of the tied token-embedding gradient, which is ready only when "
+           "backward ends; bottom line). A profile is used only if its GPU window is within 5% of the timed "
+           "median step (M7c runs); otherwise it was taken under host contention.\n",
+           "| config | mode | sync | rank | GPU window | timed step (M7c) | compute | NCCL | NCCL hidden behind compute | "
+           "NCCL exposed | GPU idle | hidden % | longest NCCL | representative |",
+           "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for f in files:
         m = re.match(r"nsys_ddp_(shakespeare_char|gpt2_124m)_(.+)_(overlap|after|bf16)_rank(\d)\.sqlite",
                      os.path.basename(f))
@@ -81,9 +101,28 @@ def main():
             continue
         cfg, mode, sync, rank = m.groups()
         r = analyze(f)
-        out.append(f"| {cfg} | {mode.replace('_', '+')} | {sync} | {rank} | {r['window']:.2f} | "
+        mode = mode.replace("_", "+")
+        tm = timed_median(cfg, mode, sync)
+        ok = abs(r["window"] / tm - 1) <= 0.05
+        out.append(f"| {cfg} | {mode} | {sync} | {rank} | {r['window']:.2f} | {tm:.2f} | "
                    f"{r['compute']:.2f} | {r['nccl']:.2f} | {r['overlap']:.2f} | {r['exposed']:.2f} | "
-                   f"{r['idle']:.2f} | {r['hidden_pct']:.1f}% |")
+                   f"{r['idle']:.2f} | {r['hidden_pct']:.1f}% | {r['longest_nccl']:.2f} | {'yes' if ok else 'NO'} |")
+    try:
+        import pandas as pd
+        sys.path.insert(0, os.path.join(REPO, "nanogpt"))
+        from model import GPT, GPTConfig
+        import torch
+        with torch.device("meta"):
+            m = GPT(GPTConfig(block_size=1024, vocab_size=50304, n_layer=12, n_head=12, n_embd=768, bias=True))
+        wte = m.transformer.wte.weight.numel()
+        ar = pd.read_csv(os.path.join(REPO, "results", "allreduce.csv"))
+        ar = ar[ar["nccl_p2p_level"].isna() & ar["nccl_p2p_disable"].isna()]
+        bw = ar[ar["mib"] == 128]["algbw_gbps"].median()  # bandwidth at the wte bucket's size class
+        out.append(f"\ngpt2_124m tied wte/lm_head gradient: {wte:,} params = {wte * 4 / 2**20:.1f} MiB fp32; "
+                   f"all-reduce at {bw:.2f} GB/s (128 MiB message, `results/allreduce.csv`) = "
+                   f"{wte * 4 / (bw * 1e9) * 1e3:.1f} ms (fp32), {wte * 2 / (bw * 1e9) * 1e3:.1f} ms (bf16).")
+    except Exception as e:  # keep the table even if the model import fails
+        out.append(f"\n(wte prediction skipped: {e})")
     txt = "\n".join(out) + "\n"
     open(os.path.join(REPO, "results", "m7_overlap.md"), "w").write(txt)
     print(txt)
