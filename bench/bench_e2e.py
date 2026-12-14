@@ -120,11 +120,9 @@ def build_model(c, args):
             vocab = pickle.load(f)["vocab_size"]
     gconf = GPTConfig(block_size=c["block_size"], vocab_size=vocab, n_layer=c["n_layer"],
                       n_head=c["n_head"], n_embd=c["n_embd"], dropout=args.dropout, bias=True)
-    use_fused = args.mode.startswith("fused")
-    if use_fused:
-        if not hasattr(GPTConfig, "use_fused_ops"):
-            sys.exit("mode 'fused' needs fused ops (milestones M2/M3); not implemented yet")
+    if args.mode.startswith("fused"):
         gconf.use_fused_ops = True
+        gconf.fused_which = args.fused_which
     model = GPT(gconf).to("cuda")
     return model, vocab
 
@@ -148,6 +146,12 @@ def main():
     p.add_argument("--out", default=os.path.join(REPO, "results", "e2e.csv"))
     p.add_argument("--no-record", action="store_true", help="don't append to results CSV")
     p.add_argument("--note", default="")
+    p.add_argument("--fused-which", default="ln+gelu", choices=["ln", "gelu", "ln+gelu"],
+                   help="which fused ops the fused modes use")
+    p.add_argument("--eval-interval", type=int, default=0,
+                   help="if >0, every N steps estimate val loss on --eval-iters fixed val batches "
+                        "(eval time is excluded from step timing)")
+    p.add_argument("--eval-iters", type=int, default=20)
     p.add_argument("--deterministic", action="store_true",
                    help="torch.use_deterministic_algorithms(True) for bit-reproducible loss "
                         "comparisons (sets CUBLAS_WORKSPACE_CONFIG); not for timing runs")
@@ -173,6 +177,18 @@ def main():
     amp = (torch.autocast(device_type="cuda", dtype=torch.bfloat16)
            if args.dtype == "bfloat16" else torch.autocast(device_type="cuda", enabled=False))
     batches = Batches(c["dataset"], c["batch_size"], c["block_size"], device, args.seed)
+    val_log = []
+    if args.eval_interval:
+        vb = Batches(c["dataset"], c["batch_size"], c["block_size"], device, args.seed + 1)
+        vb.data = np.memmap(vb.path.replace("train.bin", "val.bin"), dtype=np.uint16, mode="r")
+        val_batches = [vb.next() for _ in range(args.eval_iters)]
+
+    def eval_val():
+        model.eval()
+        with torch.no_grad(), amp:
+            v = torch.stack([model(xv, yv)[1] for xv, yv in val_batches]).mean().item()
+        model.train()
+        return v
 
     total = args.warmup + args.steps
     starts = [torch.cuda.Event(enable_timing=True) for _ in range(total)]
@@ -212,6 +228,8 @@ def main():
         ends[it].record()
         nvtx.range_pop()
         losses.append(loss.detach())
+        if args.eval_interval and ((it + 1) % args.eval_interval == 0 or it + 1 == total):
+            val_log.append((it, eval_val()))
     torch.cuda.synchronize()
     wall = time.perf_counter() - t_wall0
     if args.profile:
@@ -244,7 +262,9 @@ def main():
         clock_locked=args.clock_locked, driver=drv, cuda=torch.version.cuda,
         torch=torch.__version__, python=platform.python_version(),
         host_loadavg_1m=round(os.getloadavg()[0], 2),
-        profiled=args.profile, deterministic=args.deterministic, note=args.note,
+        profiled=args.profile, deterministic=args.deterministic,
+        fused_which=args.fused_which if args.mode.startswith("fused") else "",
+        eval_interval=args.eval_interval, note=args.note,
     )
 
     print(f"{args.config} | {args.mode} | {args.dtype} | B={c['batch_size']} T={c['block_size']}")
@@ -257,8 +277,9 @@ def main():
         os.makedirs(os.path.dirname(os.path.abspath(args.loss_log)), exist_ok=True)
         with open(args.loss_log, "w", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["step", "loss"])
-            w.writerows(enumerate(losses))
+            vals = dict(val_log)
+            w.writerow(["step", "loss", "val_loss"])
+            w.writerows((i, l, vals.get(i, "")) for i, l in enumerate(losses))
 
     if not args.no_record and not args.profile:
         os.makedirs(os.path.dirname(args.out), exist_ok=True)

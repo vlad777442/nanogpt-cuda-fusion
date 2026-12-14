@@ -15,6 +15,11 @@ import torch
 import torch.nn as nn
 from torch.nn import functional as F
 
+try:  # custom CUDA kernels (repo-level fused_ops package); only used when config.use_fused_ops
+    from fused_ops import fused_bias_gelu, fused_residual_ln
+except ImportError:
+    fused_bias_gelu = fused_residual_ln = None
+
 class LayerNorm(nn.Module):
     """ LayerNorm but with an optional bias. PyTorch doesn't support simply bias=False """
 
@@ -83,10 +88,15 @@ class MLP(nn.Module):
         self.gelu    = nn.GELU()
         self.c_proj  = nn.Linear(4 * config.n_embd, config.n_embd, bias=config.bias)
         self.dropout = nn.Dropout(config.dropout)
+        self.fused_gelu = config.use_fused_ops and "gelu" in config.fused_which and config.bias
 
     def forward(self, x):
-        x = self.c_fc(x)
-        x = self.gelu(x)
+        if self.fused_gelu:
+            # [fused] matmul without bias, then bias + exact GELU in one kernel
+            x = fused_bias_gelu(F.linear(x, self.c_fc.weight), self.c_fc.bias)
+        else:
+            x = self.c_fc(x)
+            x = self.gelu(x)
         x = self.c_proj(x)
         x = self.dropout(x)
         return x
@@ -114,6 +124,8 @@ class GPTConfig:
     n_embd: int = 768
     dropout: float = 0.0
     bias: bool = True # True: bias in Linears and LayerNorms, like GPT-2. False: a bit better and faster
+    use_fused_ops: bool = False # [fused] use the custom CUDA kernels from fused_ops/
+    fused_which: str = "ln+gelu" # [fused] which: "ln" (residual+LayerNorm), "gelu" (bias+GELU), "ln+gelu"
 
 class GPT(nn.Module):
 
@@ -177,9 +189,12 @@ class GPT(nn.Module):
         tok_emb = self.transformer.wte(idx) # token embeddings of shape (b, t, n_embd)
         pos_emb = self.transformer.wpe(pos) # position embeddings of shape (t, n_embd)
         x = self.transformer.drop(tok_emb + pos_emb)
-        for block in self.transformer.h:
-            x = block(x)
-        x = self.transformer.ln_f(x)
+        if self.config.use_fused_ops and "ln" in self.config.fused_which:
+            x = self._blocks_fused_residual_ln(x)
+        else:
+            for block in self.transformer.h:
+                x = block(x)
+            x = self.transformer.ln_f(x)
 
         if targets is not None:
             # if we are given some desired targets also calculate the loss
@@ -191,6 +206,19 @@ class GPT(nn.Module):
             loss = None
 
         return logits, loss
+
+    def _blocks_fused_residual_ln(self, x):
+        """[fused] Same math as `for block: x = block(x)` + ln_f, with every residual add that is
+        followed by a LayerNorm done by one fused kernel: x, y = x + branch, LN(x + branch).
+        Covers ln_2 inside each block, the next block's ln_1, and the final ln_f."""
+        blocks = self.transformer.h
+        y = blocks[0].ln_1(x)
+        for i, block in enumerate(blocks):
+            ln_2 = block.ln_2
+            x, y = fused_residual_ln(x, block.attn(y), ln_2.weight, ln_2.bias)
+            nxt = blocks[i + 1].ln_1 if i + 1 < len(blocks) else self.transformer.ln_f
+            x, y = fused_residual_ln(x, block.mlp(y), nxt.weight, nxt.bias)
+        return y  # = ln_f(x)
 
     def crop_block_size(self, block_size):
         # model surgery to decrease the block size if necessary
