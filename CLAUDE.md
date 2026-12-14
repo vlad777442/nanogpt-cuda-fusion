@@ -39,7 +39,29 @@ The point of the project is **measured, explainable results**. Correctness first
     results/            # CSVs + plots (committed)
     profiles/           # .nsys-rep / .ncu-rep (gitignored — large)
 
+## Environment
+
+- Python env: `.venv` → symlink to `/data/vesaulov1/venvs/nanogpt-fusion` (root fs is ~full; venv lives on /data).
+  System Python 3.10 + torch 2.14.1+cu126; nvcc 12.6 at `/usr/local/cuda-12.6` (note `/usr/local/cuda` → 12.2,
+  and `~/local/bin/python3` has no ssl module — don't use it). For pip installs: `TMPDIR=/data/vesaulov1/tmp pip install --no-cache-dir ...`.
+- No root: clocks cannot be locked (`clock_locked=no` in every row).
+- The host is shared and often CPU-loaded (other users, `kcompactd`). The small shakespeare_char config is
+  sensitive to host stalls (step time p10 ~35.5 ms is the GPU-bound floor; runs under load drift to 45+ ms).
+  Protocol: pin to GPU0-local cores (`taskset -c 0,2,4,6,8,10`), ≥3 repeats interleaved across modes,
+  report median-of-run-medians with min/max (`bench/summarize_e2e.py`). gpt2_124m is stable (±0.5%).
+- Eager is NOT bit-reproducible by default (atomics in embedding/attention/cuBLAS backward). For loss-matching
+  runs use `bench_e2e.py --deterministic` (bit-identical across runs, ~8% slower — never use for timing).
+- gpt2_124m benchmarks use tiny-shakespeare with GPT-2 BPE (`nanogpt/data/shakespeare`), not OpenWebText.
+  Both configs use bias=True, dropout=0.0, grad_accum=1 (see header of `bench/bench_e2e.py`).
+
 ## Commands
+
+    # Data (once)
+    (cd nanogpt/data/shakespeare_char && ../../../.venv/bin/python prepare.py)
+    (cd nanogpt/data/shakespeare && ../../../.venv/bin/python prepare.py)
+
+    # Summarize e2e results -> results/e2e_summary.md
+    python bench/summarize_e2e.py
 
     # Build the extension (sm_86 only, keeps compile fast)
     TORCH_CUDA_ARCH_LIST="8.6" pip install -e . --no-build-isolation
@@ -117,7 +139,7 @@ path is slower than `torch.compile`, say so in the README and explain why.
 
 ## Milestones
 
-- [ ] M0: nanoGPT runs on A4500; eager baseline logged for shakespeare_char and gpt2_124m (bf16)
+- [x] M0: nanoGPT runs on A4500; eager baseline logged for shakespeare_char and gpt2_124m (bf16)
 - [ ] M1: nsys timeline + top-kernel table; ncu reports on top 3–4 memory-bound kernels
 - [ ] M2: bias+GELU fwd/bwd, naive + optimized, tests pass, kernel bench logged
 - [ ] M3: residual+LN forward (PyTorch backward), tests pass, kernel bench logged

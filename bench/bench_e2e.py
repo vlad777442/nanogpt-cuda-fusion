@@ -148,11 +148,17 @@ def main():
     p.add_argument("--out", default=os.path.join(REPO, "results", "e2e.csv"))
     p.add_argument("--no-record", action="store_true", help="don't append to results CSV")
     p.add_argument("--note", default="")
+    p.add_argument("--deterministic", action="store_true",
+                   help="torch.use_deterministic_algorithms(True) for bit-reproducible loss "
+                        "comparisons (sets CUBLAS_WORKSPACE_CONFIG); not for timing runs")
     args = p.parse_args()
 
     c = dict(CONFIGS[args.config])
     if args.batch_size:
         c["batch_size"] = args.batch_size
+    if args.deterministic:
+        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+        torch.use_deterministic_algorithms(True)
     torch.manual_seed(args.seed)
     torch.cuda.manual_seed(args.seed)
     torch.backends.cuda.matmul.allow_tf32 = True  # as in train.py
@@ -238,7 +244,7 @@ def main():
         clock_locked=args.clock_locked, driver=drv, cuda=torch.version.cuda,
         torch=torch.__version__, python=platform.python_version(),
         host_loadavg_1m=round(os.getloadavg()[0], 2),
-        profiled=args.profile, note=args.note,
+        profiled=args.profile, deterministic=args.deterministic, note=args.note,
     )
 
     print(f"{args.config} | {args.mode} | {args.dtype} | B={c['batch_size']} T={c['block_size']}")
@@ -256,12 +262,17 @@ def main():
 
     if not args.no_record and not args.profile:
         os.makedirs(os.path.dirname(args.out), exist_ok=True)
-        new = not os.path.exists(args.out)
-        with open(args.out, "a", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=list(row))
-            if new:
-                w.writeheader()
-            w.writerow(row)
+        rows, fields = [], list(row)
+        if os.path.exists(args.out):  # merge headers if columns were added since
+            with open(args.out, newline="") as f:
+                r = csv.DictReader(f)
+                rows = list(r)
+                fields = list(r.fieldnames) + [k for k in row if k not in r.fieldnames]
+        rows.append(row)
+        with open(args.out, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=fields, restval="")
+            w.writeheader()
+            w.writerows(rows)
         print(f"appended to {args.out}")
 
 

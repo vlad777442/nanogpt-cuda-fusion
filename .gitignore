@@ -6,7 +6,7 @@ __pycache__/
 *.egg-info/
 build/
 *.so
-.venv/
+.venv
 nanogpt/data/**/*.bin
 nanogpt/data/**/*.pkl
 nanogpt/data/**/input.txt
