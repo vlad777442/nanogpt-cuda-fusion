@@ -1,0 +1,13 @@
+profiles/
+*.nsys-rep
+*.ncu-rep
+*.sqlite
+__pycache__/
+*.egg-info/
+build/
+*.so
+.venv/
+nanogpt/data/**/*.bin
+nanogpt/data/**/*.pkl
+nanogpt/data/**/input.txt
+out*/
