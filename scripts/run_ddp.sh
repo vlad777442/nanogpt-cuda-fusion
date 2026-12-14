@@ -4,16 +4,29 @@
 # 20 warmup + 200 measured steps, bf16 autocast.
 #   1gpu:<mode>          plain process on GPU 0, pinned to GPU0-local cores (same as M5b)
 #   ddp:<mode>:<sync>    torchrun x2 on GPUs 0,1; each rank pins itself to its GPU's NUMA node
-# Summarize with: python bench/summarize_ddp.py
+# Load gate: before every run, wait until the 1-min load average is below MAX_LOAD (default 8).
+# The DDP runs (SHM transport, two processes on both NUMA nodes) degrade 3x when another user's job
+# occupies most cores (M7 rows, note "M7 ddp"); the gate applies to every run alike and each row
+# still records host_loadavg_1m.
+# Summarize with: python bench/summarize_ddp.py --note-prefix "M7b ddp"
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPEATS=${REPEATS:-3}
+MAX_LOAD=${MAX_LOAD:-8}
+TAG=${TAG:-M7b ddp}
+wait_for_quiet() {
+  local waited=0
+  while awk -v m="$MAX_LOAD" '{exit !($1 >= m)}' /proc/loadavg; do sleep 30; waited=$((waited + 30)); done
+  [[ $waited -gt 0 ]] && echo -n "(waited ${waited}s) "
+  return 0
+}
 SPECS=${SPECS:-"1gpu:eager 1gpu:fused 1gpu:compile 1gpu:fused+compile ddp:eager:overlap ddp:fused:overlap ddp:compile:overlap ddp:fused+compile:overlap ddp:fused:after ddp:fused+compile:after ddp:fused:bf16 ddp:fused+compile:bf16"}
 for cfg in ${CONFIGS:-shakespeare_char gpt2_124m}; do
   for r in $(seq 1 $REPEATS); do
     for spec in $SPECS; do
       IFS=: read -r kind mode sync <<< "$spec"
-      note="M7 ddp; $spec; repeat $r/$REPEATS interleaved"
+      note="$TAG; $spec; repeat $r/$REPEATS interleaved; load gate <$MAX_LOAD"
+      wait_for_quiet
       echo -n "$cfg $spec r$r load=$(cut -d' ' -f1 /proc/loadavg): "
       if [[ $kind == 1gpu ]]; then
         CUDA_VISIBLE_DEVICES=0 taskset -c 0,2,4,6,8,10 .venv/bin/python bench/bench_e2e.py \
