@@ -37,6 +37,10 @@ steps). The table gives the median of the per-run medians; the range is min..max
   eager's. Eager's p10 step time is its GPU floor (35.42 ms); fused's p10 is
   30.22 ms, the speed it reaches when the host keeps up. With `torch.compile`, which removes most
   of the CPU overhead, the fused ops give 1.055× over compile.
+- **Two GPUs (DDP, §4):** with fused + compile + bf16 gradient sync, 112.1k tokens/s, 2.11× the
+  1-GPU eager throughput. The link is host shared memory at 7.3 GB/s. DDP hides about two-thirds of
+  the 68 ms/step all-reduce behind backward; the rest is mainly the tied embedding gradient, which
+  can only be sent after backward ends.
 - **Ablation:** almost all of the eager-mode gain is residual+LN (fused[ln] 217.38 ms vs
   fused[gelu] 232.61 ms on gpt2_124m). That matches the profile-based expectation for bias+GELU, below.
 
@@ -186,7 +190,83 @@ At the gpt2 autocast shapes:
     (not separately measured) is that a few bf16-rounded `y` elements land one ulp away from eager's,
     because the fp32 values before rounding differ in their last bits.
 
-## 4. Methodology and caveats
+## 4. Two GPUs: data parallel (M7)
+
+Data-parallel training with PyTorch DDP on both A4500s, under weak scaling: each GPU keeps the
+config's micro-batch, so a 2-GPU step trains on twice the tokens. Runs are tagged `M7c` in
+[`results/e2e.csv`](results/e2e.csv) and summarized in [`results/ddp_summary.md`](results/ddp_summary.md).
+
+**The interconnect is the constraint.**
+- `nvidia-smi topo -m` reports `SYS`: the two GPUs hang off different CPU sockets, with no NVLink.
+- NCCL routes the all-reduce through host shared memory at **7.34 GB/s** for 512 MiB messages.
+  Forcing GPU-to-GPU P2P (`NCCL_P2P_LEVEL=SYS`) is slower, at 6.05 GB/s
+  ([`results/allreduce.csv`](results/allreduce.csv)).
+- gpt2_124m has 474.8 MiB of fp32 gradients, about **68 ms of all-reduce per step**, against
+  194–232 ms of single-GPU compute.
+
+**Gradients are correct.** The DDP gradient of 2 × B rows matches a single process on the same 2B rows
+to 3.9e-7 relative for both the eager and fused models. bf16-compressed sync differs by 2.5e-3
+([`results/ddp_grad_check.md`](results/ddp_grad_check.md)).
+
+gpt2_124m, median step of 3 interleaved runs (every run within 0.8% of the median):
+
+| mode | 1 GPU | 2 GPU, stock DDP (overlapped) | 2 GPU, all-reduce after backward | 2 GPU, bf16-compressed sync |
+|---|---|---|---|---|
+| eager | 231.60 ms | 265.19 ms (1.75× throughput) | – | – |
+| fused | 215.33 ms | 251.13 ms (1.72×) | 289.99 ms (1.49×) | 240.11 ms (1.79×) |
+| compile | 202.64 ms | 239.45 ms (1.69×) | – | – |
+| **fused + compile** | 194.60 ms | 230.62 ms (1.69×) | 267.96 ms (1.45×) | **219.28 ms (1.78×)** |
+
+In each DDP cell, the ×-figure is global throughput vs 1 GPU in the same mode (2 × t₁ / t₂).
+
+![DDP throughput](results/ddp_throughput.png)
+
+**Findings** (timelines: [`results/m7_overlap.md`](results/m7_overlap.md), nsys on both ranks; each
+profile's GPU window is within 5% of the timed step):
+- **Overlap hides about two-thirds of the all-reduce.**
+  - With the all-reduce after backward, 70–75 ms of NCCL per step is fully exposed.
+  - Stock DDP's bucketed all-reduce runs 66–73% of NCCL time concurrently with backward. That
+    leaves 25–29 ms exposed and saves 38.9 ms per step (290.0 → 251.1 ms, fused).
+- **The exposed remainder is mostly one bucket: the tied token-embedding gradient.**
+  - `wte` (shared with `lm_head`) holds 38.6M parameters, 147.4 MiB. Its gradient is complete only
+    after the embedding backward, the last op of backward, so nothing is left to overlap with.
+  - In 20 of 20 profiled steps on both ranks, the step's last all-reduce is also its longest. It runs
+    22.4 ms with no compute alongside; the predicted time is 21.7 ms (147.4 MiB at 7.14 GB/s).
+  - With bf16 sync, the same kernel shrinks to 11.9–12.8 ms (predicted 10.8 ms).
+- **Concurrent NCCL kernels slow compute down.** Backward + forward kernel time rises from 214–218 ms
+  per step (no overlap) to 223–227 ms (overlapped), because the NCCL kernels share SMs and
+  memory bandwidth. Overlap is therefore not free: of the 68 ms all-reduce, the step pays
+  ~26 ms exposed plus ~9 ms of slower compute.
+- **The fused kernels still pay off with 2 GPUs.**
+  - Eager → fused saves 14.1 ms per step under DDP (1-GPU: 16.3 ms).
+  - compile → fused+compile saves 8.8 ms (1-GPU: 8.0 ms).
+  - The communication cost is the same with or without them, so their relative gain shrinks slightly.
+- **Best configuration: fused + compile + bf16 sync, at 112.1k tokens/s.** That is 2.11× the 1-GPU
+  eager throughput and 1.77× the best 1-GPU setup. bf16 sync is the only variant here that changes
+  numerics: gradients are rounded to bf16 before averaging, with relative error 2.5e-3. Its effect on
+  convergence was **not** measured.
+- **shakespeare_char (10.8M parameters, 41 MiB of gradients, ~6 ms of all-reduce) is host-bound
+  with 2 GPUs as well.**
+  - Throughput rises 1.46–1.87× over 1 GPU in the same mode ([`results/ddp_summary.md`](results/ddp_summary.md)).
+  - The fused ops do not help: DDP fused 43.54 ms vs DDP eager 42.56 ms.
+  - DDP fused+compile (38.54 ms) is slower than DDP compile (33.90 ms), and the cause was not
+    isolated.
+  - Its nsys profiles never landed within 5% of the timed step in 3 attempts (GPU idle 8–9 ms
+    per step), so no timeline-based explanation is offered.
+
+**Measurement notes.**
+- **Earlier runs are kept but superseded.**
+  - The first protocol run (`M7 ddp` rows) coincided with another user's job using ~30 of the 40
+    cores. 2-GPU shakespeare_char steps tripled, from ~39 to ~115 ms, and all-reduce bandwidth fell 20%.
+  - Those rows and the partial `M7b` rows remain in the CSV. The `M7c` protocol waits before
+    every run until the 1-minute load average is below 8 ([`scripts/run_ddp.sh`](scripts/run_ddp.sh)).
+- **A bug invalidated the earlier "after" rows.** The `after` variant first entered DDP's
+  `no_sync()` only around `backward()`. DDP decides during forward whether to all-reduce, so its
+  overlapped all-reduce still ran, followed by a second, serial one. nsys exposed it (14 NCCL
+  kernels per step instead of 1); the fix is in `bench/bench_e2e.py`, verified at 1 NCCL kernel per
+  step with 0% overlap.
+
+## 5. Methodology and caveats
 
 - **Hardware and software:** RTX A4500 (56 SMs, 5 MB L2), driver 560.35.05, CUDA 12.6, PyTorch
   2.14.1+cu126, GPU 0 only. Every CSV row records the git commit, GPU, versions, temperature, clock,
@@ -222,6 +302,10 @@ CUDA_VISIBLE_DEVICES=0 python bench/bench_kernels.py     # kernels -> results/ke
 scripts/run_e2e.sh && python bench/summarize_e2e.py --note-prefix M5b --out results/e2e_summary_m5.md
 scripts/profile_nsys.sh gpt2_124m fused && python bench/analyze_nsys.py   # profiles -> results/m1_*, m5_breakdown.md
 scripts/loss_match.sh && python bench/compare_losses.py  # loss-match gate
+CUDA_VISIBLE_DEVICES=0,1 torchrun --standalone --nproc_per_node=2 bench/bench_allreduce.py   # NCCL bandwidth
+CUDA_VISIBLE_DEVICES=0,1 torchrun --standalone --nproc_per_node=2 bench/check_ddp_grads.py  # DDP correctness
+TAG="M7c ddp" scripts/run_ddp.sh && python bench/summarize_ddp.py --note-prefix "M7c ddp"   # 1 vs 2 GPUs
+scripts/profile_nsys_ddp.sh gpt2_124m fused overlap && python bench/analyze_ddp_nsys.py    # overlap timeline
 python bench/plot_results.py                             # figures
 ```
 

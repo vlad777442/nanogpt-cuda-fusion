@@ -149,7 +149,7 @@ path is slower than `torch.compile`, say so in the README and explain why.
 - [x] M5: end-to-end eager vs fused vs compile vs fused+compile; loss-curve overlay
       (50-step loss gate fails as literally specified on shakespeare_char; see README §3 / results/loss_match*.md)
 - [~] M6: README with roofline plot, ncu before/after screenshots, results tables (ncu screenshots blocked)
-- [ ] M7 (optional): 2-GPU DDP — nsys view of NCCL all-reduce overlap with backward;
+- [x] M7 (optional): 2-GPU DDP — nsys view of NCCL all-reduce overlap with backward;
       check `nvidia-smi topo -m` (NVLink vs PCIe)
 
 ## Working style for Claude

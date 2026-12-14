@@ -144,8 +144,50 @@ def e2e(note_prefix="M5b"):
     plt.close(fig)
 
 
+def ddp(note_prefix="M7c ddp", cfg="gpt2_124m"):
+    """Global training throughput, 1 GPU vs 2-GPU DDP per gradient-sync strategy (results/ddp_throughput.png)."""
+    df = pd.read_csv(os.path.join(RES, "e2e.csv"))
+    df = df[(df["config"] == cfg) & df["note"].fillna("").str.startswith(note_prefix + ";")].copy()
+    if df.empty:
+        return
+    df["variant"] = df["note"].str.split(";").str[1].str.strip()
+    med = df.groupby("variant")["tokens_per_s"].median() / 1e3
+    lo = df.groupby("variant")["tokens_per_s"].min() / 1e3
+    hi = df.groupby("variant")["tokens_per_s"].max() / 1e3
+    modes = ["eager", "fused", "compile", "fused+compile"]
+    kinds = [("1 GPU", "1gpu:{m}", GRAY), ("2 GPU DDP, overlapped all-reduce (stock)", "ddp:{m}:overlap", "#257de0"),
+             ("2 GPU DDP, all-reduce after backward", "ddp:{m}:after", "#f47230"),
+             ("2 GPU DDP, bf16-compressed all-reduce", "ddp:{m}:bf16", "#00b894")]
+    fig, ax = plt.subplots(figsize=(12.5, 4.6))
+    h = 0.19
+    for k, (label, pat, col) in enumerate(kinds):
+        ys, xs, el, eh = [], [], [], []
+        for i, m in enumerate(modes):
+            v = pat.format(m=m)
+            if v in med.index:
+                ys.append(i + (k - 1.5) * (h + 0.02)); xs.append(med[v]); el.append(med[v] - lo[v]); eh.append(hi[v] - med[v])
+        ax.barh(ys, xs, height=h, color=col, label=label, xerr=[el, eh], error_kw=dict(ecolor=INK2, lw=1, capsize=2))
+        for y, x in zip(ys, xs):
+            ax.text(x + 1, y, f"{x:.1f}k", va="center", fontsize=7, color=INK)
+    one = {m: med[f"1gpu:{m}"] for m in modes if f"1gpu:{m}" in med.index}
+    ax.set_yticks(range(len(modes)), modes, fontsize=9)
+    ax.invert_yaxis()
+    ax.set_xlabel("global training throughput, thousand tokens/s (median of 3 runs; bars = min..max)")
+    ax.set_xlim(0, max(med) * 1.12)
+    style(ax)
+    ax.legend(fontsize=8, frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1.0))
+    ax.set_title(f"{cfg}: 1 GPU vs 2× RTX A4500 data parallel (weak scaling, B=12×1024 per GPU; NCCL over host SHM, "
+                 f"7.3 GB/s)\nbest: DDP bf16 + fused+compile = {med.get('ddp:fused+compile:bf16', float('nan')):.1f}k tok/s, "
+                 f"{med.get('ddp:fused+compile:bf16', float('nan')) / one['eager']:.2f}× the 1-GPU eager throughput "
+                 "(bf16 sync changes gradient numerics: 2.5e-3 rel.)", fontsize=9, color=INK)
+    fig.tight_layout()
+    fig.savefig(os.path.join(RES, "ddp_throughput.png"), dpi=130)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     kernel_times()
     roofline()
     e2e()
-    print("wrote results/kernel_times.png, roofline.png, e2e_step_time.png")
+    ddp()
+    print("wrote results/kernel_times.png, roofline.png, e2e_step_time.png, ddp_throughput.png")
