@@ -26,6 +26,7 @@ def main():
     p.add_argument("--csv", default=os.path.join(REPO, "results", "e2e.csv"))
     p.add_argument("--out", default=os.path.join(REPO, "results", "e2e_summary.md"))
     p.add_argument("--note-prefix", default="M0 baseline")
+    p.add_argument("--title", default=None)
     args = p.parse_args()
 
     df = pd.read_csv(args.csv)
@@ -36,7 +37,10 @@ def main():
             "sm_clock_end_mhz", "clock_locked", "note"]
     cols = [c for c in cols if c in df.columns]
 
-    sel = df[df["note"].str.startswith(args.note_prefix)]
+    sel = df[df["note"].str.startswith(args.note_prefix)].copy()
+    # fused runs with only one of the ops are separate rows (ablations), not "fused"
+    fw = sel["fused_which"].fillna("") if "fused_which" in sel else pd.Series("", index=sel.index)
+    sel["mode"] = [f"fused[{w}]" if m == "fused" and w in ("ln", "gelu") else m for m, w in zip(sel["mode"], fw)]
     agg = (sel.groupby(["config", "mode", "dtype"], sort=False)
               .agg(runs=("step_ms_median", "size"),
                    median_step_ms=("step_ms_median", "median"),
@@ -48,8 +52,12 @@ def main():
               .reset_index())
     # speedup vs eager within each config, from the medians
     eager = agg[agg["mode"] == "eager"].set_index(["config", "dtype"])["median_step_ms"]
+    comp = agg[agg["mode"] == "compile"].set_index(["config", "dtype"])["median_step_ms"]
     agg["speedup_vs_eager"] = [
         round(eager.get((r.config, r.dtype), float("nan")) / r.median_step_ms, 3)
+        for r in agg.itertuples()]
+    agg["speedup_vs_compile"] = [
+        round(comp.get((r.config, r.dtype), float("nan")) / r.median_step_ms, 3)
         for r in agg.itertuples()]
 
     meta = df.iloc[-1]

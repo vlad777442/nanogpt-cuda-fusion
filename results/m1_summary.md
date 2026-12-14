@@ -233,6 +233,234 @@ GPU step time (NVTX projected, mean of 19 steps): **198.98 ms**; summed kernel t
 
 
 
+## shakespeare_char / fused
+
+GPU step time (NVTX projected, mean of 19 steps): **37.74 ms**; summed kernel time 28.46 ms/step → GPU busy 75.4%; 328 kernel launches/step.
+
+### By category
+
+| category | phase | ms_per_step | pct_gpu_time | calls_per_step | distinct_kernels |
+|---|---|---|---|---|---|
+| gemm | backward | 9.567 | 33.6 | 63 | 10 |
+| gemm | forward | 5.489 | 19.3 | 25 | 5 |
+| layernorm | backward | 2.466 | 8.7 | 26 | 4 |
+| attention | backward | 2.376 | 8.3 | 18 | 3 |
+| layernorm | forward | 1.627 | 5.7 | 13 | 2 |
+| gelu | backward | 1.616 | 5.7 | 12 | 2 |
+| copy_cat | backward | 1.049 | 3.7 | 50 | 2 |
+| gelu | forward | 1.031 | 3.6 | 6 | 1 |
+| bias_grad_reduce | backward | 1.008 | 3.5 | 19 | 2 |
+| attention | forward | 0.735 | 2.6 | 6 | 1 |
+| optimizer | optimizer | 0.522 | 1.8 | 3 | 1 |
+| dtype_cast | forward | 0.255 | 0.9 | 44 | 1 |
+| grad_clip | optimizer | 0.229 | 0.8 | 6 | 5 |
+| add | backward | 0.125 | 0.4 | 2 | 1 |
+| add | forward | 0.085 | 0.3 | 1 | 1 |
+| other | backward | 0.082 | 0.3 | 13 | 13 |
+| fill | backward | 0.053 | 0.2 | 5 | 1 |
+| other | forward | 0.048 | 0.2 | 3 | 2 |
+| softmax_xent | backward | 0.031 | 0.1 | 2 | 2 |
+| softmax_xent | forward | 0.027 | 0.1 | 2 | 2 |
+| copy_cat | forward | 0.011 | 0.0 | 1 | 1 |
+| embedding | backward | 0.009 | 0.0 | 1 | 1 |
+| dtype_cast | backward | 0.005 | 0.0 | 1 | 1 |
+| other | optimizer | 0.004 | 0.0 | 3 | 3 |
+| copy_cat | optimizer | 0.002 | 0.0 | 1 | 1 |
+| fill | optimizer | 0.002 | 0.0 | 1 | 1 |
+| add | optimizer | 0.001 | 0.0 | 1 | 1 |
+
+
+### Top 15 kernels
+
+| category | phase | ms_per_step | pct_gpu_time | calls_per_step | avg_us | name |
+|---|---|---|---|---|---|---|
+| gemm | backward | 2.495 | 8.8 | 12 | 207.9 | ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nn |
+| layernorm | backward | 2.137 | 7.5 | 12 | 178.1 | void fused::residual_ln_bwd_reg<float, __nv_bfloat16, __nv_bfloat16, float, (int)4>(const  |
+| gemm | forward | 1.852 | 6.5 | 6 | 308.6 | ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn |
+| gemm | backward | 1.758 | 6.2 | 6 | 293.0 | ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn |
+| gelu | backward | 1.587 | 5.6 | 6 | 264.5 | void fused::bias_gelu_bwd<__nv_bfloat16, float, (int)8>(const T1 *, const T1 *, const T2 * |
+| gemm | forward | 1.553 | 5.5 | 6 | 258.9 | ampere_bf16_s16816gemm_bf16_256x128_ldg8_relu_f2f_stages_32x3_tn |
+| layernorm | forward | 1.528 | 5.4 | 12 | 127.3 | void fused::residual_ln_fwd_reg<float, __nv_bfloat16, __nv_bfloat16, float, (int)4>(const  |
+| gemm | backward | 1.493 | 5.2 | 6 | 248.8 | void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_nt_align8 |
+| attention | backward | 1.459 | 5.1 | 6 | 243.2 | void pytorch_flash::flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel<Flash_bwd_kernel_traits<( |
+| gemm | forward | 1.458 | 5.1 | 6 | 243.0 | void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8 |
+| gemm | backward | 1.401 | 4.9 | 6 | 233.5 | ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt |
+| gemm | backward | 1.357 | 4.8 | 6 | 226.2 | ampere_bf16_s16816gemm_bf16_128x128_ldg8_f2f_stages_32x5_nt |
+| gelu | forward | 1.031 | 3.6 | 6 | 171.9 | void fused::bias_gelu_fwd<__nv_bfloat16, float, (int)8>(const T1 *, const T2 *, T1 *, long |
+| bias_grad_reduce | backward | 0.957 | 3.4 | 18 | 53.2 | void at::native::reduce_kernel<(int)128, (int)4, at::native::ReduceOp<c10::BFloat16, at::n |
+| copy_cat | backward | 0.774 | 2.7 | 6 | 129.0 | void at::native::<unnamed>::CatArrayBatchedCopy_vectorized<at::native::<unnamed>::OpaqueTy |
+
+
+
+## shakespeare_char / fused+compile
+
+GPU step time (NVTX projected, mean of 19 steps): **28.91 ms**; summed kernel time 28.48 ms/step → GPU busy 98.5%; 306 kernel launches/step.
+
+### By category
+
+| category | phase | ms_per_step | pct_gpu_time | calls_per_step | distinct_kernels |
+|---|---|---|---|---|---|
+| gemm | backward | 10.138 | 35.6 | 63 | 10 |
+| gemm | forward | 5.799 | 20.4 | 25 | 5 |
+| attention | backward | 2.456 | 8.6 | 18 | 3 |
+| layernorm | backward | 2.403 | 8.4 | 25 | 3 |
+| gelu | backward | 1.624 | 5.7 | 12 | 2 |
+| layernorm | forward | 1.601 | 5.6 | 13 | 2 |
+| copy_cat | backward | 1.158 | 4.1 | 12 | 2 |
+| gelu | forward | 1.033 | 3.6 | 6 | 1 |
+| attention | forward | 0.746 | 2.6 | 6 | 1 |
+| optimizer | optimizer | 0.524 | 1.8 | 3 | 1 |
+| bias_grad_reduce | backward | 0.299 | 1.0 | 14 | 2 |
+| grad_clip | optimizer | 0.233 | 0.8 | 6 | 5 |
+| dtype_cast | forward | 0.187 | 0.7 | 43 | 6 |
+| dtype_cast | backward | 0.124 | 0.4 | 43 | 6 |
+| embedding | backward | 0.051 | 0.2 | 3 | 3 |
+| fill | backward | 0.045 | 0.2 | 3 | 3 |
+| softmax_xent | forward | 0.029 | 0.1 | 3 | 3 |
+| softmax_xent | backward | 0.020 | 0.1 | 1 | 1 |
+| other | optimizer | 0.005 | 0.0 | 3 | 3 |
+| copy_cat | optimizer | 0.003 | 0.0 | 1 | 1 |
+| add | optimizer | 0.001 | 0.0 | 1 | 1 |
+| fill | optimizer | 0.001 | 0.0 | 1 | 1 |
+| other | forward | 0.001 | 0.0 | 1 | 1 |
+
+
+### Top 15 kernels
+
+| category | phase | ms_per_step | pct_gpu_time | calls_per_step | avg_us | name |
+|---|---|---|---|---|---|---|
+| gemm | backward | 2.632 | 9.2 | 12 | 219.3 | ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nn |
+| layernorm | backward | 2.154 | 7.6 | 12 | 179.5 | void fused::residual_ln_bwd_reg<float, __nv_bfloat16, __nv_bfloat16, float, (int)4>(const  |
+| gemm | forward | 1.947 | 6.8 | 6 | 324.4 | ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn |
+| gemm | backward | 1.861 | 6.5 | 6 | 310.2 | ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn |
+| gemm | forward | 1.638 | 5.8 | 6 | 273.0 | ampere_bf16_s16816gemm_bf16_256x128_ldg8_relu_f2f_stages_32x3_tn |
+| gemm | backward | 1.606 | 5.6 | 6 | 267.7 | void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_nt_align8 |
+| gelu | backward | 1.594 | 5.6 | 6 | 265.7 | void fused::bias_gelu_bwd<__nv_bfloat16, float, (int)8>(const T1 *, const T1 *, const T2 * |
+| gemm | forward | 1.554 | 5.5 | 6 | 258.9 | void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8 |
+| attention | backward | 1.529 | 5.4 | 6 | 254.8 | void pytorch_flash::flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel<Flash_bwd_kernel_traits<( |
+| layernorm | forward | 1.528 | 5.4 | 12 | 127.3 | void fused::residual_ln_fwd_reg<float, __nv_bfloat16, __nv_bfloat16, float, (int)4>(const  |
+| gemm | backward | 1.480 | 5.2 | 6 | 246.6 | ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt |
+| gemm | backward | 1.421 | 5.0 | 6 | 236.8 | ampere_bf16_s16816gemm_bf16_128x128_ldg8_f2f_stages_32x5_nt |
+| gelu | forward | 1.033 | 3.6 | 6 | 172.2 | void fused::bias_gelu_fwd<__nv_bfloat16, float, (int)8>(const T1 *, const T2 *, T1 *, long |
+| copy_cat | backward | 0.794 | 2.8 | 6 | 132.3 | triton_poi_fused_cat_transpose_view_6 |
+| attention | forward | 0.746 | 2.6 | 6 | 124.4 | void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<(int)64, (int)128, (int)128,  |
+
+
+
+## gpt2_124m / fused
+
+GPU step time (NVTX projected, mean of 19 steps): **212.85 ms**; summed kernel time 212.14 ms/step → GPU busy 99.7%; 596 kernel launches/step.
+
+### By category
+
+| category | phase | ms_per_step | pct_gpu_time | calls_per_step | distinct_kernels |
+|---|---|---|---|---|---|
+| gemm | backward | 81.239 | 38.3 | 98 | 7 |
+| gemm | forward | 42.045 | 19.8 | 49 | 4 |
+| attention | backward | 13.977 | 6.6 | 36 | 3 |
+| softmax_xent | backward | 8.009 | 3.8 | 2 | 2 |
+| softmax_xent | forward | 7.640 | 3.6 | 2 | 2 |
+| layernorm | backward | 7.068 | 3.3 | 50 | 4 |
+| copy_cat | forward | 6.800 | 3.2 | 2 | 1 |
+| dtype_cast | backward | 6.145 | 2.9 | 2 | 1 |
+| optimizer | optimizer | 5.919 | 2.8 | 9 | 1 |
+| gelu | backward | 4.772 | 2.2 | 24 | 2 |
+| layernorm | forward | 4.713 | 2.2 | 25 | 2 |
+| attention | forward | 4.389 | 2.1 | 12 | 1 |
+| fill | backward | 4.255 | 2.0 | 6 | 1 |
+| copy_cat | backward | 3.957 | 1.9 | 98 | 2 |
+| gelu | forward | 3.086 | 1.5 | 12 | 1 |
+| grad_clip | optimizer | 2.537 | 1.2 | 18 | 5 |
+| bias_grad_reduce | backward | 2.487 | 1.2 | 37 | 2 |
+| dtype_cast | forward | 1.505 | 0.7 | 86 | 1 |
+| add | backward | 0.957 | 0.5 | 2 | 1 |
+| other | backward | 0.195 | 0.1 | 13 | 12 |
+| add | forward | 0.187 | 0.1 | 1 | 1 |
+| embedding | backward | 0.145 | 0.1 | 2 | 2 |
+| other | forward | 0.100 | 0.0 | 3 | 2 |
+| other | optimizer | 0.005 | 0.0 | 3 | 3 |
+| copy_cat | optimizer | 0.005 | 0.0 | 2 | 1 |
+| fill | optimizer | 0.002 | 0.0 | 1 | 1 |
+| add | optimizer | 0.002 | 0.0 | 1 | 1 |
+
+
+### Top 15 kernels
+
+| category | phase | ms_per_step | pct_gpu_time | calls_per_step | avg_us | name |
+|---|---|---|---|---|---|---|
+| gemm | backward | 18.844 | 8.9 | 36 | 523.4 | void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_nn_align8 |
+| gemm | backward | 18.843 | 8.9 | 24 | 785.1 | void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_nt_align8 |
+| gemm | forward | 13.036 | 6.1 | 1 | 13036.1 | void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8 |
+| gemm | forward | 12.534 | 5.9 | 24 | 522.2 | ampere_bf16_s16816gemm_bf16_256x128_ldg8_relu_f2f_stages_32x3_tn |
+| attention | backward | 11.199 | 5.3 | 12 | 933.2 | void pytorch_flash::flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel<Flash_bwd_kernel_traits<( |
+| gemm | backward | 10.828 | 5.1 | 1 | 10827.6 | ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn |
+| gemm | backward | 10.811 | 5.1 | 1 | 10810.8 | ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nt |
+| gemm | backward | 9.671 | 4.6 | 12 | 805.9 | void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_nn_align8 |
+| gemm | forward | 9.388 | 4.4 | 12 | 782.3 | ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_tn |
+| gemm | backward | 8.670 | 4.1 | 12 | 722.5 | ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt |
+| softmax_xent | backward | 7.990 | 3.8 | 1 | 7989.9 | void at::native::<unnamed>::cunn_SoftMaxBackward<(int)8, c10::BFloat16, float, c10::BFloat |
+| softmax_xent | forward | 7.623 | 3.6 | 1 | 7623.5 | void at::native::<unnamed>::cunn_SoftMaxForward<(int)8, c10::BFloat16, float, c10::BFloat1 |
+| gemm | forward | 7.087 | 3.3 | 12 | 590.6 | ampere_bf16_s1688gemm_bf16_128x128_ldg8_relu_f2f_tn |
+| copy_cat | forward | 6.800 | 3.2 | 2 | 3400.0 | void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::Tenso |
+| layernorm | backward | 6.450 | 3.0 | 24 | 268.7 | void fused::residual_ln_bwd_reg<float, __nv_bfloat16, __nv_bfloat16, float, (int)8>(const  |
+
+
+
+## gpt2_124m / fused+compile
+
+GPU step time (NVTX projected, mean of 19 steps): **193.05 ms**; summed kernel time 192.28 ms/step → GPU busy 99.6%; 570 kernel launches/step.
+
+### By category
+
+| category | phase | ms_per_step | pct_gpu_time | calls_per_step | distinct_kernels |
+|---|---|---|---|---|---|
+| gemm | backward | 84.284 | 43.8 | 98 | 7 |
+| gemm | forward | 42.413 | 22.1 | 49 | 4 |
+| attention | backward | 14.193 | 7.4 | 36 | 3 |
+| layernorm | backward | 7.068 | 3.7 | 49 | 3 |
+| softmax_xent | backward | 6.287 | 3.3 | 1 | 1 |
+| optimizer | optimizer | 5.924 | 3.1 | 9 | 1 |
+| gelu | backward | 4.785 | 2.5 | 24 | 2 |
+| layernorm | forward | 4.771 | 2.5 | 25 | 2 |
+| attention | forward | 4.428 | 2.3 | 12 | 1 |
+| copy_cat | backward | 3.895 | 2.0 | 24 | 2 |
+| gelu | forward | 3.087 | 1.6 | 12 | 1 |
+| grad_clip | optimizer | 2.538 | 1.3 | 18 | 5 |
+| softmax_xent | forward | 2.458 | 1.3 | 3 | 3 |
+| fill | backward | 2.031 | 1.1 | 3 | 3 |
+| dtype_cast | backward | 1.484 | 0.8 | 85 | 6 |
+| dtype_cast | forward | 1.399 | 0.7 | 85 | 6 |
+| bias_grad_reduce | backward | 0.855 | 0.4 | 26 | 2 |
+| embedding | backward | 0.370 | 0.2 | 3 | 3 |
+| other | optimizer | 0.005 | 0.0 | 3 | 3 |
+| copy_cat | optimizer | 0.005 | 0.0 | 2 | 1 |
+| fill | optimizer | 0.002 | 0.0 | 1 | 1 |
+| add | optimizer | 0.002 | 0.0 | 1 | 1 |
+| other | forward | 0.001 | 0.0 | 1 | 1 |
+
+
+### Top 15 kernels
+
+| category | phase | ms_per_step | pct_gpu_time | calls_per_step | avg_us | name |
+|---|---|---|---|---|---|---|
+| gemm | backward | 19.239 | 10.0 | 24 | 801.6 | void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_nt_align8 |
+| gemm | backward | 19.154 | 10.0 | 36 | 532.1 | void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_nn_align8 |
+| gemm | forward | 13.145 | 6.8 | 1 | 13145.2 | void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8 |
+| gemm | forward | 12.636 | 6.6 | 24 | 526.5 | ampere_bf16_s16816gemm_bf16_256x128_ldg8_relu_f2f_stages_32x3_tn |
+| gemm | backward | 11.817 | 6.1 | 1 | 11816.7 | ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn |
+| gemm | backward | 11.706 | 6.1 | 1 | 11706.1 | ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nt |
+| attention | backward | 11.411 | 5.9 | 12 | 950.9 | void pytorch_flash::flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel<Flash_bwd_kernel_traits<( |
+| gemm | backward | 9.877 | 5.1 | 12 | 823.1 | void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_nn_align8 |
+| gemm | forward | 9.476 | 4.9 | 12 | 789.7 | ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_tn |
+| gemm | backward | 8.847 | 4.6 | 12 | 737.3 | ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt |
+| gemm | forward | 7.155 | 3.7 | 12 | 596.3 | ampere_bf16_s1688gemm_bf16_128x128_ldg8_relu_f2f_tn |
+| layernorm | backward | 6.465 | 3.4 | 24 | 269.4 | void fused::residual_ln_bwd_reg<float, __nv_bfloat16, __nv_bfloat16, float, (int)8>(const  |
+| softmax_xent | backward | 6.287 | 3.3 | 1 | 6287.0 | triton_red_fused__log_softmax__log_softmax_backward_data__to_copy_add_arange_eq_expand_nll |
+| optimizer | optimizer | 5.924 | 3.1 | 9 | 658.2 | void at::native::<unnamed>::multi_tensor_apply_kernel<at::native::<unnamed>::FusedOptimize |
+| gelu | backward | 4.720 | 2.5 | 12 | 393.3 | void fused::bias_gelu_bwd<__nv_bfloat16, float, (int)8>(const T1 *, const T1 *, const T2 * |
+
+
+
 ## Achieved DRAM bandwidth of target kernels (eager, analytic bytes / nsys mean duration)
 
 Bytes are the minimum traffic per call (each input read once, each output written once). Not yet cross-checked with ncu `dram__bytes` (counters restricted on this host).

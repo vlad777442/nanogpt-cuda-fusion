@@ -110,10 +110,10 @@ def roofline():
     plt.close(fig)
 
 
-def e2e(note_prefix="M5"):
+def e2e(note_prefix="M5b"):
     path = os.path.join(RES, "e2e.csv")
     df = pd.read_csv(path)
-    df = df[df["note"].fillna("").str.startswith(note_prefix)].copy()
+    df = df[df["note"].fillna("").str.startswith(note_prefix + " ")].copy()
     if df.empty:
         return
     df["label"] = np.where(df["fused_which"].fillna("").isin(["ln", "gelu"]) & (df["mode"] == "fused"),
@@ -130,9 +130,9 @@ def e2e(note_prefix="M5"):
         bars = ax.bar(range(len(labels)), med, color=cols, width=0.7, edgecolor="white", linewidth=2,
                       yerr=[lo, hi], error_kw=dict(ecolor=INK2, lw=1, capsize=3))
         base = med[labels.index("eager")]
-        for b, m in zip(bars, med):
+        for b, m, c in zip(bars, med, cols):
             ax.text(b.get_x() + b.get_width() / 2, m * 0.5, f"{m:.1f}\n{base / m:.2f}×", ha="center",
-                    va="center", fontsize=7, color="white" if b.get_facecolor()[:3] != (0.949, 0.651, 0.0) else INK)
+                    va="center", fontsize=7, color="#0b0b0b" if c == SERIES["fused+compile"] else "white")
         ax.set_xticks(range(len(labels)), labels, fontsize=8, rotation=15)
         ax.set_ylabel("step time, ms (median of runs)")
         ax.set_title(cfg, fontsize=10)
