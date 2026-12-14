@@ -63,8 +63,10 @@ The point of the project is **measured, explainable results**. Correctness first
     # Summarize e2e results -> results/e2e_summary.md
     python bench/summarize_e2e.py
 
-    # Build the extension (sm_86 only, keeps compile fast)
-    TORCH_CUDA_ARCH_LIST="8.6" pip install -e . --no-build-isolation
+    # Build the extension (sm_86 only; ~3.5 min, no ninja). CUDA_HOME must be 12.6 (/usr/local/cuda is 12.2).
+    # PyTorch 2.14 headers need C++20 (set in setup.py).
+    CUDA_HOME=/usr/local/cuda-12.6 PATH=/usr/local/cuda-12.6/bin:$PATH TMPDIR=/data/vesaulov1/tmp \
+      TORCH_CUDA_ARCH_LIST="8.6" .venv/bin/pip install --no-cache-dir -e . --no-build-isolation
 
     # Correctness
     pytest tests -q
