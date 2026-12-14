@@ -23,6 +23,7 @@ Only rank 0 writes the CSV row; step times are rank 0's (ranks are in lock-step 
 """
 
 import argparse
+import contextlib
 import csv
 import datetime
 import math
@@ -271,7 +272,9 @@ def main():
         nvtx.range_push(f"step {it}")
         starts[it].record()
         nvtx.range_push("forward")
-        with amp:
+        # sync=after: DDP decides in forward whether backward all-reduces, so forward must be
+        # inside no_sync too (otherwise DDP's bucketed all-reduce still runs during backward)
+        with amp, (model.no_sync() if ddp and grads_after else contextlib.nullcontext()):
             _, loss = model(X, Y)
         nvtx.range_pop()
         X, Y = batches.next()  # async prefetch while GPU runs, as in train.py
