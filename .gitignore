@@ -11,3 +11,4 @@ nanogpt/data/**/*.bin
 nanogpt/data/**/*.pkl
 nanogpt/data/**/input.txt
 out*/
+.pytest_cache/
