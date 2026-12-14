@@ -1,0 +1,76 @@
+category,phase,ms_per_step,pct_gpu_time,calls_per_step,avg_us,med_us,name
+gemm,forward,3.5183,11.8672,12.0,293.1909,290.209,ampere_bf16_s16816gemm_bf16_256x128_ldg8_relu_f2f_stages_32x3_tn
+gemm,backward,2.5527,8.6101,12.0,212.722,218.784,ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nn
+gemm,backward,1.8123,6.113,6.0,302.0544,306.209,ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn
+layernorm,backward,1.7232,5.8122,11.0,156.6507,156.576,triton_per_fused__to_copy_add_native_layer_norm_backward_view_10
+gemm,backward,1.5456,5.2132,6.0,257.5978,262.689,void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_nt_align8>(T1::Params)
+gelu,backward,1.5041,5.0733,6.0,250.681,250.528,triton_poi_fused_gelu_gelu_backward_view_8
+gemm,forward,1.5015,5.0646,6.0,250.2516,255.36,void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(T1::Params)
+attention,backward,1.4913,5.0303,6.0,248.5562,251.36,"void pytorch_flash::flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel<Flash_bwd_kernel_traits<(int)64, (int)64, (int)128, (int)8, (int)2, (int)4, (int)4, (bool)1, (bool)0, cutlass::bfloat16_t, Flash_kernel_traits<(int)64, (int)64, (int)128, (int)8, cutlass::bfloat16_t>>, (bool)0, (bool)1, (bool)0, (bool)0, (bool)1, (bool)1, (bool)0>(pytorch_flash::Flash_bwd_params)"
+gemm,backward,1.4537,4.9034,6.0,242.2887,246.528,ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt
+gemm,backward,1.3817,4.6605,6.0,230.2846,235.233,ampere_bf16_s16816gemm_bf16_128x128_ldg8_f2f_stages_32x5_nt
+gelu,forward,1.0184,3.435,6.0,169.7284,169.664,triton_poi_fused_gelu_view_10
+copy_cat,backward,0.788,2.6579,6.0,131.3307,131.521,triton_poi_fused_cat_transpose_view_12
+dtype_cast,backward,0.7761,2.6178,12.0,64.6764,64.672,triton_poi_fused__to_copy_view_4
+attention,forward,0.7427,2.5051,6.0,123.7821,123.872,"void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<(int)64, (int)128, (int)128, (int)4, (bool)0, (bool)0, cutlass::bfloat16_t, Flash_kernel_traits<(int)64, (int)128, (int)128, (int)4, cutlass::bfloat16_t>>, (bool)0, (bool)1, (bool)0, (bool)0, (bool)1, (bool)1, (bool)0, (bool)0>(pytorch_flash::Flash_fwd_params)"
+gemm,forward,0.5519,1.8616,6.0,91.9844,93.664,void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8>(T1::Params)
+attention,backward,0.5362,1.8085,6.0,89.3597,89.312,"void pytorch_flash::flash_bwd_dot_do_o_kernel<(bool)1, Flash_bwd_kernel_traits<(int)64, (int)64, (int)128, (int)8, (int)2, (int)4, (int)4, (bool)1, (bool)0, cutlass::bfloat16_t, Flash_kernel_traits<(int)64, (int)64, (int)128, (int)8, cutlass::bfloat16_t>>>(pytorch_flash::Flash_bwd_params)"
+optimizer,optimizer,0.5229,1.7638,3.0,174.308,5.216,"void at::native::<unnamed>::multi_tensor_apply_kernel<at::native::<unnamed>::FusedOptimizerTensorListMetadata<(int)4>, at::native::<unnamed>::FusedAdamMathFunctor<float, (int)4, (at::native::ADAM_MODE)1, (bool)0>, const float *, double, double, double, double, double, bool, const float *, const float *>(T1, T2, T3...)"
+gelu,backward,0.5206,1.756,6.0,86.7679,86.752,triton_red_fused_gelu_gelu_backward_sum_view_9
+layernorm,forward,0.4671,1.5757,2.0,233.5734,233.569,triton_per_fused__to_copy_add_native_layer_norm_native_layer_norm_backward_view_16
+gemm,backward,0.4608,1.5542,6.0,76.797,78.208,ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_nn
+bias_grad_reduce,backward,0.4408,1.4868,26.0,16.9537,16.416,"void at::native::reduce_kernel<(int)128, (int)4, at::native::ReduceOp<float, at::native::func_wrapper_t<float, at::native::sum_functor<float, float, float>::operator ()(at::TensorIterator &)::[lambda(float, float) (instance 1)]>, unsigned int, float, (int)4, (int)4>>(T3)"
+gemm,backward,0.4284,1.4451,6.0,71.4031,72.768,ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_32x6_nt
+attention,backward,0.4001,1.3495,6.0,66.6799,66.656,"void pytorch_flash::flash_bwd_convert_dq_kernel<Flash_bwd_kernel_traits<(int)64, (int)64, (int)128, (int)8, (int)2, (int)4, (int)4, (bool)1, (bool)0, cutlass::bfloat16_t, Flash_kernel_traits<(int)64, (int)64, (int)128, (int)8, cutlass::bfloat16_t>>>(pytorch_flash::Flash_bwd_params, int)"
+copy_cat,backward,0.3701,1.2483,6.0,61.6831,61.728,triton_red_fused_cat_sum_transpose_view_13
+layernorm,forward,0.3362,1.1341,2.0,168.1107,168.096,triton_per_fused__to_copy_add_native_layer_norm_native_layer_norm_backward_view_15
+layernorm,forward,0.3006,1.0141,2.0,150.3243,150.336,triton_per_fused__to_copy_add_native_layer_norm_native_layer_norm_backward_view_14
+bias_grad_reduce,backward,0.2675,0.9022,12.0,22.2904,22.272,triton_red_fused_sum_5
+layernorm,forward,0.2532,0.8541,2.0,126.6042,126.528,triton_per_fused__to_copy_add_native_layer_norm_native_layer_norm_backward_view_13
+layernorm,forward,0.2132,0.7192,1.0,213.2309,213.216,triton_per_fused__to_copy_add_native_layer_norm_native_layer_norm_backward_view_12
+layernorm,forward,0.1484,0.5005,1.0,148.37,148.193,triton_per_fused__to_copy_add_native_layer_norm_native_layer_norm_backward_view_11
+grad_clip,optimizer,0.1439,0.4855,1.0,143.9492,143.808,"void at::native::<unnamed>::multi_tensor_apply_kernel<at::native::<unnamed>::TensorListMetadata<(int)1>, at::native::<unnamed>::BinaryOpScalarTensorFunctor<float, (int)1, (int)1, (int)0>, std::multiplies<float>, float *, float>(T1, T2, T3...)"
+layernorm,backward,0.131,0.4419,1.0,131.0225,132.96,triton_per_fused__to_copy_add_native_layer_norm_native_layer_norm_backward_view_17
+layernorm,forward,0.1293,0.4363,1.0,129.3393,129.312,triton_per_fused__to_copy_add_native_layer_norm_native_layer_norm_backward_view_7
+layernorm,forward,0.1265,0.4266,1.0,126.4706,126.528,triton_per_fused__to_copy_add_native_layer_norm_native_layer_norm_backward_view_17
+layernorm,backward,0.1141,0.3849,1.0,114.1059,113.952,triton_per_fused__to_copy_native_layer_norm_backward_view_3
+layernorm,backward,0.1057,0.3566,1.0,105.7121,105.76,triton_per_fused__to_copy_add_embedding_dense_backward_native_layer_norm_native_layer_norm_backward_sum_view_18
+dtype_cast,forward,0.0963,0.3247,12.0,8.0228,7.936,triton_poi_fused__to_copy_8
+gemm,forward,0.0904,0.305,1.0,90.4338,91.297,void cutlass::Kernel2<cutlass_75_tensorop_bf16_s1688gemm_bf16_64x64_tn_align1>(T1::Params)
+gemm,backward,0.0881,0.2973,13.0,6.7802,3.808,"void cublasLt::splitKreduce_kernel<(int)32, (int)16, int, __nv_bfloat16, __nv_bfloat16, float, (bool)0, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, (bool)1, (bool)0, (bool)0>(cublasLt::cublasSplitKParams<T6>, const T4 *, const T9 *, T8 *, T5 *, const T6 *, const T6 *, const T10 *, const T4 *, T10 *, void *, long, T6 *, int *, T6 *, const T6 *, const T6 *, const T6 *, const T6 *)"
+grad_clip,optimizer,0.0766,0.2583,1.0,76.5729,76.576,"void at::native::<unnamed>::multi_tensor_apply_kernel<at::native::<unnamed>::TensorListMetadata<(int)1>, at::native::LpNormFunctor<float, (at::native::NormType)2, float, (int)1, (int)1, (int)0>, float *, int>(T1, T2, T3...)"
+layernorm,forward,0.0724,0.2441,1.0,72.3809,72.448,triton_per_fused__to_copy_add_embedding_native_layer_norm_2
+gemm,backward,0.0643,0.2168,1.0,64.2832,65.312,void cutlass::Kernel2<cutlass_75_tensorop_bf16_s1688gemm_bf16_256x128_nn_align1>(T1::Params)
+dtype_cast,backward,0.053,0.1786,12.0,4.4134,4.896,triton_poi_fused__to_copy_7
+gemm,backward,0.0469,0.158,1.0,46.8513,47.136,void cutlass::Kernel2<cutlass_75_tensorop_bf16_s1688gemm_bf16_128x128_nt_align1>(T1::Params)
+dtype_cast,forward,0.0403,0.136,6.0,6.7213,6.72,triton_poi_fused__to_copy_3
+dtype_cast,backward,0.0289,0.0975,6.0,4.8187,5.056,triton_poi_fused__to_copy_16
+dtype_cast,backward,0.0275,0.0927,12.0,2.2891,2.335,triton_red_fused__to_copy_sum_view_6
+dtype_cast,forward,0.0216,0.0728,12.0,1.7998,1.824,triton_poi_fused__to_copy_6
+dtype_cast,forward,0.0205,0.0691,6.0,3.4158,3.424,triton_poi_fused__to_copy_5
+dtype_cast,backward,0.0153,0.0517,6.0,2.5568,2.56,triton_poi_fused__to_copy_15
+softmax_xent,forward,0.0147,0.0495,1.0,14.6609,14.912,triton_per_fused__log_softmax__unsafe_view_prepare_softmax_online_view_19
+dtype_cast,backward,0.0139,0.0467,6.0,2.3091,2.272,triton_per_fused__to_copy_cat_sum_transpose_view_14
+softmax_xent,backward,0.0136,0.0458,1.0,13.584,13.76,triton_per_fused__log_softmax__log_softmax_backward_data__to_copy_add_arange_eq_expand_nll_loss_backward_scalar_tensor_view_2
+gelu,backward,0.0134,0.0452,6.0,2.2342,2.241,triton_per_fused__to_copy_gelu_gelu_backward_sum_view_11
+softmax_xent,forward,0.0116,0.039,1.0,11.5554,11.712,triton_red_fused__log_softmax__to_copy__unsafe_view_nll_loss_forward_view_20
+dtype_cast,forward,0.0109,0.0369,6.0,1.8218,1.824,triton_poi_fused__to_copy_9
+dtype_cast,forward,0.0109,0.0368,6.0,1.8192,1.824,triton_poi_fused__to_copy_4
+grad_clip,optimizer,0.0056,0.019,2.0,2.8176,2.944,"void at::native::<unnamed>::multi_tensor_apply_kernel<at::native::<unnamed>::TensorListMetadata<(int)1>, at::native::<unnamed>::BinaryOpScalarFunctor<float, (int)1, (int)1, (int)0>, std::plus<float>, float>(T1, T2, T3...)"
+grad_clip,optimizer,0.0035,0.0117,1.0,3.4768,3.552,"void at::native::reduce_kernel<(int)512, (int)1, at::native::ReduceOp<float, at::native::NormTwoOps<float, float, float, (bool)1>, unsigned int, float, (int)4, (int)4>>(T3)"
+grad_clip,optimizer,0.0032,0.0107,1.0,3.1599,3.2,"void at::native::lpnorm_cleanup<float, (at::native::NormType)2, float, (bool)1, float>(const T5 *, at::native::TensorListAddresses, int)"
+fill,backward,0.0028,0.0094,1.0,2.8016,2.848,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::FillFunctor<c10::BFloat16>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)"
+embedding,forward,0.0027,0.009,1.0,2.6672,2.656,triton_poi_fused_embedding_1
+copy_cat,optimizer,0.0025,0.0084,1.0,2.4832,2.496,"void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)4>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)"
+dtype_cast,forward,0.0023,0.0078,1.0,2.3232,2.336,triton_poi_fused__to_copy_t_18
+dtype_cast,backward,0.0016,0.0055,1.0,1.6433,1.664,triton_poi_fused__to_copy_add_19
+other,optimizer,0.0016,0.0055,1.0,1.6289,1.664,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::reciprocal_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 1)]::operator ()() const::[lambda() (instance 2)]::operator ()() const::[lambda(float) (instance 1)], std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)"
+other,optimizer,0.0016,0.0052,1.0,1.5504,1.569,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::<unnamed>::launch_clamp_scalar(at::TensorIteratorBase &, c10::Scalar, c10::Scalar, at::native::detail::ClampLimits)::[lambda() (instance 1)]::operator ()() const::[lambda() (instance 7)]::operator ()() const::[lambda(float) (instance 1)], std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)"
+softmax_xent,forward,0.0015,0.005,1.0,1.4815,1.504,triton_per_fused__log_softmax__to_copy__unsafe_view_nll_loss_forward_view_21
+other,optimizer,0.0014,0.0048,1.0,1.4224,1.44,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::AUnaryFunctor<float, float, float, at::native::binary_internal::MulFunctor<float>>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)"
+add,optimizer,0.0014,0.0048,1.0,1.4112,1.44,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::CUDAFunctorOnSelf_add<float>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)"
+embedding,backward,0.0014,0.0047,1.0,1.3807,1.408,triton_poi_fused_embedding_dense_backward_view_1
+fill,optimizer,0.0013,0.0044,1.0,1.3167,1.344,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::FillFunctor<float>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)"
+embedding,backward,0.0013,0.0044,1.0,1.2928,1.312,triton_poi_fused_embedding_dense_backward_0
+fill,backward,0.0013,0.0042,1.0,1.2511,1.28,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::FillFunctor<float>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)"
+other,forward,0.0012,0.004,1.0,1.1791,1.184,triton_poi_fused_arange_0

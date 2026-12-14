@@ -1,0 +1,9 @@
+config,kernel,calls_per_step,avg_us,mbytes_per_call,achieved_gbps,pct_of_640,ms_per_step,name
+shakespeare_char,"GELU fwd (bf16 in, bf16 out)",6.0,170.3099,100.6633,591.0597,92.3531,1.0219,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::GeluCUDAKernelImpl(at::TensorIteratorBase &, at::nati"
+shakespeare_char,"GELU bwd (bf16 dy, x in; dx out)",6.0,254.7783,150.9949,592.6524,92.6019,1.5287,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::GeluBackwardCUDAKernelImpl(at::TensorIteratorBase &, "
+shakespeare_char,"LayerNorm fwd (fp32 x in, fp32 y out, mean/rstd)",13.0,98.5644,50.4658,512.0081,80.0013,1.2813,"void at::native::<unnamed>::vectorized_layer_norm_kernel<float, float, (bool)0>(int, T2, const T1 *, const T1 *, const T"
+shakespeare_char,"LayerNorm bwd dx (fp32 dy, x in; dx out)",13.0,149.3062,75.6301,506.5436,79.1474,1.941,"void at::native::<unnamed>::layer_norm_grad_input_kernel_vectorized<float, float, (bool)0>(const T1 *, const T1 *, const"
+gpt2_124m,"GELU fwd (bf16 in, bf16 out)",12.0,253.986,150.9949,594.5011,92.8908,3.0478,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::GeluCUDAKernelImpl(at::TensorIteratorBase &, at::nati"
+gpt2_124m,"GELU bwd (bf16 dy, x in; dx out)",12.0,380.558,226.4924,595.1587,92.9936,4.5667,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::GeluBackwardCUDAKernelImpl(at::TensorIteratorBase &, "
+gpt2_124m,"LayerNorm fwd (fp32 x in, fp32 y out, mean/rstd)",25.0,149.9692,75.6019,504.1163,78.7682,3.7492,"void at::native::<unnamed>::vectorized_layer_norm_kernel<float, float, (bool)0>(int, T2, const T1 *, const T1 *, const T"
+gpt2_124m,"LayerNorm bwd dx (fp32 dy, x in; dx out)",25.0,273.7112,113.3476,414.1138,64.7053,6.8428,"void at::native::<unnamed>::layer_norm_grad_input_kernel_vectorized<float, float, (bool)0>(const T1 *, const T1 *, const"

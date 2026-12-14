@@ -140,7 +140,7 @@ path is slower than `torch.compile`, say so in the README and explain why.
 ## Milestones
 
 - [x] M0: nanoGPT runs on A4500; eager baseline logged for shakespeare_char and gpt2_124m (bf16)
-- [ ] M1: nsys timeline + top-kernel table; ncu reports on top 3–4 memory-bound kernels
+- [~] M1: nsys timeline + top-kernel table (done, results/m1_*.md); ncu reports on top 3–4 memory-bound kernels (BLOCKED: counter permission)
 - [ ] M2: bias+GELU fwd/bwd, naive + optimized, tests pass, kernel bench logged
 - [ ] M3: residual+LN forward (PyTorch backward), tests pass, kernel bench logged
 - [ ] M4: residual+LN backward, gradcheck passes
