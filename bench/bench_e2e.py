@@ -11,6 +11,15 @@ Usage:
     CUDA_VISIBLE_DEVICES=0 python bench/bench_e2e.py --config shakespeare_char --mode eager
     nsys profile -t cuda,nvtx,osrt --capture-range=cudaProfilerApi -o profiles/x \
         python bench/bench_e2e.py --config shakespeare_char --mode eager --steps 20 --profile
+
+Data-parallel (M7): launch with torchrun; each rank trains on its own micro-batch of the config's
+batch size (global batch = world_size x B), pinned to its GPU's NUMA-local cores:
+    CUDA_VISIBLE_DEVICES=0,1 torchrun --standalone --nproc_per_node=2 bench/bench_e2e.py \
+        --config gpt2_124m --mode fused --ddp-sync overlap
+--ddp-sync: overlap = stock DDP (bucketed all-reduce launched during backward);
+            after = same all-reduce volume, but one flat all-reduce after backward (no overlap);
+            bf16 = stock DDP with the bf16_compress_hook (gradients all-reduced in bf16).
+Only rank 0 writes the CSV row; step times are rank 0's (ranks are in lock-step via the all-reduce).
 """
 
 import argparse
@@ -77,9 +86,23 @@ def gpu_query(physical_id, fields):
     return [s.strip() for s in out.split(",")] if out else [""] * len(fields.split(","))
 
 
-def physical_gpu_id():
+def physical_gpu_id(local_rank=0):
     vis = os.environ.get("CUDA_VISIBLE_DEVICES", "")
-    return vis.split(",")[0] if vis else "0"
+    return vis.split(",")[local_rank] if vis else str(local_rank)
+
+
+def gpu_local_cpus(physical_id):
+    """CPU cores on the GPU's NUMA node (sysfs local_cpulist of its PCI device)."""
+    bus = sh(f"nvidia-smi -i {physical_id} --query-gpu=pci.bus_id --format=csv,noheader").lower()
+    path = f"/sys/bus/pci/devices/{bus[4:] if bus.startswith('0000') else bus}/local_cpulist"
+    try:
+        cpus = set()
+        for part in open(path).read().strip().split(","):
+            a, _, b = part.partition("-")
+            cpus.update(range(int(a), int(b or a) + 1))
+        return cpus
+    except OSError:
+        return None
 
 
 def get_lr(it, c):
@@ -152,6 +175,9 @@ def main():
                    help="if >0, every N steps estimate val loss on --eval-iters fixed val batches "
                         "(eval time is excluded from step timing)")
     p.add_argument("--eval-iters", type=int, default=20)
+    p.add_argument("--ddp-sync", choices=["overlap", "after", "bf16"], default="overlap",
+                   help="gradient synchronization under torchrun (see module docstring)")
+    p.add_argument("--bucket-mb", type=int, default=25, help="DDP bucket_cap_mb")
     p.add_argument("--deterministic", action="store_true",
                    help="torch.use_deterministic_algorithms(True) for bit-reproducible loss "
                         "comparisons (sets CUBLAS_WORKSPACE_CONFIG); not for timing runs")
@@ -163,7 +189,21 @@ def main():
     if args.deterministic:
         os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
         torch.use_deterministic_algorithms(True)
-    torch.manual_seed(args.seed)
+    world = int(os.environ.get("WORLD_SIZE", "1"))
+    ddp = world > 1
+    rank = local_rank = 0
+    if ddp:
+        import torch.distributed as dist
+        from torch.nn.parallel import DistributedDataParallel as DDP
+        dist.init_process_group("nccl")
+        rank, local_rank = dist.get_rank(), int(os.environ["LOCAL_RANK"])
+        torch.cuda.set_device(local_rank)
+        cpus = gpu_local_cpus(physical_gpu_id(local_rank))
+        if cpus:
+            os.sched_setaffinity(0, cpus & os.sched_getaffinity(0) or cpus)
+        if args.loss_log or args.eval_interval:
+            sys.exit("--loss-log / --eval-interval are not supported under DDP")
+    torch.manual_seed(args.seed)  # same init on every rank (DDP also broadcasts rank 0's weights)
     torch.cuda.manual_seed(args.seed)
     torch.backends.cuda.matmul.allow_tf32 = True  # as in train.py
     torch.backends.cudnn.allow_tf32 = True
@@ -173,10 +213,27 @@ def main():
     optimizer = model.configure_optimizers(c["weight_decay"], c["learning_rate"],
                                            (c["beta1"], c["beta2"]), "cuda")
     if "compile" in args.mode:
-        model = torch.compile(model)
+        model = torch.compile(model)  # compile before the DDP wrap, as nanogpt/train.py does
+    if ddp:
+        model = DDP(model, device_ids=[local_rank], bucket_cap_mb=args.bucket_mb,
+                    gradient_as_bucket_view=True)
+        if args.ddp_sync == "bf16":
+            from torch.distributed.algorithms.ddp_comm_hooks.default_hooks import bf16_compress_hook
+            model.register_comm_hook(None, bf16_compress_hook)
+        grads_after = args.ddp_sync == "after"
+        params = [q for q in model.parameters() if q.requires_grad]
+
+        def allreduce_after_backward():
+            from torch._utils import _flatten_dense_tensors, _unflatten_dense_tensors
+            gs = [q.grad for q in params]
+            flat = _flatten_dense_tensors(gs)
+            dist.all_reduce(flat)
+            flat.div_(world)
+            for g, f in zip(gs, _unflatten_dense_tensors(flat, gs)):
+                g.copy_(f)
     amp = (torch.autocast(device_type="cuda", dtype=torch.bfloat16)
            if args.dtype == "bfloat16" else torch.autocast(device_type="cuda", enabled=False))
-    batches = Batches(c["dataset"], c["batch_size"], c["block_size"], device, args.seed)
+    batches = Batches(c["dataset"], c["batch_size"], c["block_size"], device, args.seed + rank)
     val_log = []
     if args.eval_interval:
         vb = Batches(c["dataset"], c["batch_size"], c["block_size"], device, args.seed + 1)
@@ -218,7 +275,14 @@ def main():
         nvtx.range_pop()
         X, Y = batches.next()  # async prefetch while GPU runs, as in train.py
         nvtx.range_push("backward")
-        loss.backward()
+        if ddp and grads_after:
+            with model.no_sync():
+                loss.backward()
+            nvtx.range_push("allreduce")
+            allreduce_after_backward()
+            nvtx.range_pop()
+        else:
+            loss.backward()
         nvtx.range_pop()
         nvtx.range_push("optimizer")
         torch.nn.utils.clip_grad_norm_(model.parameters(), GRAD_CLIP)
@@ -239,9 +303,14 @@ def main():
     losses = [l.item() for l in losses]
     if not all(math.isfinite(l) for l in losses):
         sys.exit("non-finite loss encountered")
-    tokens_per_step = c["batch_size"] * c["block_size"]
+    tokens_per_step = c["batch_size"] * c["block_size"] * world  # global tokens per step
     peak_mb = torch.cuda.max_memory_allocated() / 2**20
-    gid = physical_gpu_id()
+    gid = physical_gpu_id(local_rank)
+    if ddp:
+        dist.barrier()
+        dist.destroy_process_group()
+        if rank != 0:
+            return
     name, uuid, temp, sm_clk, drv = gpu_query(gid, "name,uuid,temperature.gpu,clocks.sm,driver_version")
 
     row = dict(
@@ -258,16 +327,19 @@ def main():
         wall_s_measured=round(wall, 3),
         peak_mem_mb=round(peak_mb, 1),
         loss_first=round(losses[0], 5), loss_last=round(losses[-1], 5),
-        gpu_id=gid, gpu_name=name, gpu_uuid=uuid, gpu_temp_end_c=temp, sm_clock_end_mhz=sm_clk,
+        gpu_id=",".join(physical_gpu_id(r) for r in range(world)) if ddp else gid, gpu_name=name, gpu_uuid=uuid, gpu_temp_end_c=temp, sm_clock_end_mhz=sm_clk,
         clock_locked=args.clock_locked, driver=drv, cuda=torch.version.cuda,
         torch=torch.__version__, python=platform.python_version(),
         host_loadavg_1m=round(os.getloadavg()[0], 2),
         profiled=args.profile, deterministic=args.deterministic,
         fused_which=args.fused_which if args.mode.startswith("fused") else "",
-        eval_interval=args.eval_interval, note=args.note,
+        eval_interval=args.eval_interval, world_size=world,
+        ddp_sync=args.ddp_sync if ddp else "", bucket_mb=args.bucket_mb if ddp else "",
+        note=args.note,
     )
 
-    print(f"{args.config} | {args.mode} | {args.dtype} | B={c['batch_size']} T={c['block_size']}")
+    print(f"{args.config} | {args.mode} | {args.dtype} | B={c['batch_size']} T={c['block_size']}"
+          + (f" | DDP x{world} sync={args.ddp_sync}" if ddp else ""))
     print(f"step time: {row['step_ms_mean']:.3f} ± {row['step_ms_std']:.3f} ms "
           f"(median {row['step_ms_median']:.3f}, p10 {row['step_ms_p10']:.3f}, p90 {row['step_ms_p90']:.3f})")
     print(f"tokens/s: {row['tokens_per_s']:.0f} | peak mem {peak_mb:.0f} MiB | "
