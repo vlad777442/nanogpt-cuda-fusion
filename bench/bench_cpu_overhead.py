@@ -56,9 +56,10 @@ def per_call():
     }
 
 
-def per_step(reps=15):
+def per_step(reps=21):
+    """Modes interleaved within each repetition, so host-load changes hit all modes alike."""
     X = torch.randint(0, 65, (64, 256), device="cuda")
-    res = {}
+    steps = {}
     for name, fused, which in (("eager", False, "ln+gelu"), ("fused", True, "ln+gelu"),
                                ("fused[ln]", True, "ln"), ("fused[gelu]", True, "gelu")):
         torch.manual_seed(0)
@@ -66,7 +67,7 @@ def per_step(reps=15):
                           bias=True, use_fused_ops=fused, fused_which=which)).cuda()
         opt = m.configure_optimizers(0.1, 1e-3, (0.9, 0.99), "cuda")
 
-        def step():
+        def step(m=m, opt=opt):
             with torch.autocast("cuda", dtype=torch.bfloat16):
                 _, loss = m(X, X)
             loss.backward()
@@ -76,16 +77,17 @@ def per_step(reps=15):
 
         for _ in range(10):
             step()
-        torch.cuda.synchronize()
-        ts = []
-        for _ in range(reps):
+        steps[name] = step
+    torch.cuda.synchronize()
+    ts = {k: [] for k in steps}
+    for _ in range(reps):
+        for name, step in steps.items():
             torch.cuda._sleep(int(2100 * 200e3))  # >= 200 ms of GPU sleep at <= 2.1 GHz
             t = time.perf_counter()
             step()
-            ts.append((time.perf_counter() - t) * 1e3)
+            ts[name].append((time.perf_counter() - t) * 1e3)
             torch.cuda.synchronize()
-        res[name] = (float(np.median(ts)), float(np.min(ts)), float(np.max(ts)))
-    return res
+    return {k: (float(np.median(v)), float(np.min(v)), float(np.max(v))) for k, v in ts.items()}
 
 
 def main():
@@ -98,7 +100,7 @@ def main():
              "## CPU time per residual+LN forward call (shakespeare_char shape 16384×384, median of 5×300 calls)\n",
              "| path | CPU µs / call |", "|---|---|"]
     lines += [f"| {k} | {v:.1f} |" for k, v in calls.items()]
-    lines += ["\n## CPU enqueue time per shakespeare_char training step (fwd+bwd+clip+AdamW, no data loading)\n",
+    lines += ["\n## CPU enqueue time per shakespeare_char training step (fwd+bwd+clip+AdamW, no data loading; modes interleaved, 21 reps)\n",
               "| mode | median ms | min ms | max ms |", "|---|---|---|---|"]
     lines += [f"| {k} | {v[0]:.2f} | {v[1]:.2f} | {v[2]:.2f} |" for k, v in steps.items()]
     out = "\n".join(lines) + "\n"
