@@ -1,0 +1,200 @@
+[2953349] python3.10@127.0.0.1
+  void residual_ln_fwd_generic<float, __nv_bfloat16, __nv_bfloat16, float>(const T1 *, const T2 *, const T4 *, const T4 *, T1 *, T3 *, Acc<T1>::type *, Acc<T1>::type *, int, int, Acc<T1>::type) (3072, 1, 1)x(128, 1, 1), Context 1, Stream 7, Device 0, CC 8.6
+    Section: GPU Speed Of Light Throughput
+    ----------------------- ----------- ----------------
+    Metric Name             Metric Unit     Metric Value
+    ----------------------- ----------- ----------------
+    DRAM Frequency                   hz 7,990,817,497.77
+    SM Frequency                     hz 1,028,273,657.70
+    Elapsed Cycles                cycle          259,478
+    Memory Throughput                 %            87.62
+    DRAM Throughput                   %            87.62
+    Duration                         ns          250,912
+    L1/TEX Cache Throughput           %            38.07
+    L2 Cache Throughput               %            48.41
+    SM Active Cycles              cycle       251,355.38
+    Compute (SM) Throughput           %            35.30
+    ----------------------- ----------- ----------------
+
+    INF   The kernel is utilizing greater than 80.0% of the available compute or memory performance of the device. To   
+          further improve performance, work will likely need to be shifted from the most utilized to another unit.      
+          Start by analyzing DRAM in the Memory Workload Analysis section.                                              
+
+    Section: GPU Speed Of Light Roofline Chart
+    INF   The ratio of peak float (fp32) to double (fp64) performance on this device is 64:1. The kernel achieved 3% of 
+          this device's fp32 peak performance and 0% of its fp64 peak performance. See the Kernel Profiling Guide       
+          (https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#roofline) for more details on roofline      
+          analysis.                                                                                                     
+
+    Section: PM Sampling
+    ------------------------- ----------- ------------
+    Metric Name               Metric Unit Metric Value
+    ------------------------- ----------- ------------
+    Maximum Buffer Size              byte   34,471,936
+    Dropped Samples                sample          108
+    Maximum Sampling Interval          ns        4,000
+    # Pass Groups                                    2
+    ------------------------- ----------- ------------
+
+    Section: Compute Workload Analysis
+    -------------------- ----------- ------------
+    Metric Name          Metric Unit Metric Value
+    -------------------- ----------- ------------
+    Executed Ipc Active   inst/cycle         0.66
+    Executed Ipc Elapsed  inst/cycle         0.65
+    Issue Slots Busy               %        16.47
+    Issued Ipc Active     inst/cycle         0.66
+    SM Busy                        %        16.47
+    -------------------- ----------- ------------
+
+    OPT   Est. Local Speedup: 90.27%                                                                                    
+          All compute pipelines are under-utilized. Either this workload is very small or it doesn't issue enough warps 
+          per scheduler. Check the Launch Statistics and Scheduler Statistics sections for further details.             
+
+    Section: Memory Workload Analysis
+    --------------------------- ----------- ------------------
+    Metric Name                 Metric Unit       Metric Value
+    --------------------------- ----------- ------------------
+    Memory Throughput                byte/s 560,094,885,856.40
+    Mem Busy                              %              48.41
+    Max Bandwidth                         %              87.62
+    L1/TEX Hit Rate                       %              38.37
+    L2 Compression Success Rate           %                  0
+    L2 Compression Ratio                                     0
+    L2 Hit Rate                           %              51.15
+    Mem Pipes Busy                        %              35.30
+    --------------------------- ----------- ------------------
+
+    Section: Memory Workload Analysis Tables
+    OPT   Est. Speedup: 0.4917%                                                                                         
+          The memory access pattern for global stores to L2 might not be optimal. On average, only 31.6 of the 32 bytes 
+          transmitted per sector are utilized by each thread. This applies to the 84.8% of sectors missed in L1TEX.     
+          This could possibly be caused by a stride between threads. Check the Source Counters section for uncoalesced  
+          global stores.                                                                                                
+
+    Section: Scheduler Statistics
+    ---------------------------- ----------- ------------
+    Metric Name                  Metric Unit Metric Value
+    ---------------------------- ----------- ------------
+    One or More Eligible                   %        16.65
+    Issued Warp Per Scheduler                        0.17
+    No Eligible                            %        83.35
+    Active Warps Per Scheduler          warp        10.74
+    Eligible Warps Per Scheduler        warp         0.26
+    ---------------------------- ----------- ------------
+
+    OPT   Est. Local Speedup: 12.38%                                                                                    
+          Every scheduler is capable of issuing one instruction per cycle, but for this kernel each scheduler only      
+          issues an instruction every 6.0 cycles. This might leave hardware resources underutilized and may lead to     
+          less optimal performance. Out of the maximum of 12 warps per scheduler, this kernel allocates an average of   
+          10.74 active warps per scheduler, but only an average of 0.26 warps were eligible per cycle. Eligible warps   
+          are the subset of active warps that are ready to issue their next instruction. Every cycle with no eligible   
+          warp results in no instruction being issued and the issue slot remains unused. To increase the number of      
+          eligible warps, avoid possible load imbalances due to highly different execution durations per warp.          
+          Reducing stalls indicated on the Warp State Statistics and Source Counters sections can help, too.            
+
+    Section: Warp State Statistics
+    ---------------------------------------- ----------- ------------
+    Metric Name                              Metric Unit Metric Value
+    ---------------------------------------- ----------- ------------
+    Warp Cycles Per Issued Instruction             cycle        64.52
+    Warp Cycles Per Executed Instruction           cycle        64.66
+    Avg. Active Threads Per Warp                                31.63
+    Avg. Not Predicated Off Threads Per Warp                    30.90
+    ---------------------------------------- ----------- ------------
+
+    OPT   Est. Speedup: 12.38%                                                                                          
+          On average, each warp of this kernel spends 48.7 cycles being stalled waiting for a scoreboard dependency on  
+          a L1TEX (local, global, surface, texture) operation. Find the instruction producing the data being waited     
+          upon to identify the culprit. To reduce the number of cycles waiting on L1TEX data accesses verify the        
+          memory access patterns are optimal for the target architecture, attempt to increase cache hit rates by        
+          increasing data locality (coalescing), or by changing the cache configuration. Consider moving frequently     
+          used data to shared memory. This stall type represents about 75.5% of the total average of 64.5 cycles        
+          between issuing two instructions.                                                                             
+    ----- --------------------------------------------------------------------------------------------------------------
+    INF   Check the Warp Stall Sampling (All Samples) table for the top stall locations in your source based on         
+          sampling data. The Kernel Profiling Guide                                                                     
+          (https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#metrics-reference) provides more details    
+          on each stall reason.                                                                                         
+
+    Section: Instruction Statistics
+    ---------------------------------------- ----------- ------------
+    Metric Name                              Metric Unit Metric Value
+    ---------------------------------------- ----------- ------------
+    Avg. Executed Instructions Per Scheduler        inst    41,307.43
+    Executed Instructions                           inst    9,252,864
+    Avg. Issued Instructions Per Scheduler          inst    41,399.12
+    Issued Instructions                             inst    9,273,404
+    ---------------------------------------- ----------- ------------
+
+    OPT   Est. Speedup: 2.021%                                                                                          
+          This kernel executes 712704 fused and 1634304 non-fused FP32 instructions. By converting pairs of non-fused   
+          instructions to their fused (https://docs.nvidia.com/cuda/floating-point/#cuda-and-floating-point),           
+          higher-throughput equivalent, the achieved FP32 performance could be increased by up to 35% (relative to its  
+          current performance). Check the Source page to identify where this kernel executes FP32 instructions.         
+
+    Section: Launch Statistics
+    -------------------------------- --------------- ---------------
+    Metric Name                          Metric Unit    Metric Value
+    -------------------------------- --------------- ---------------
+    Block Size                                                   128
+    Function Cache Configuration                     CachePreferNone
+    Grid Size                                                  3,072
+    Registers Per Thread             register/thread              40
+    Shared Memory Configuration Size            byte          16,384
+    Driver Shared Memory Per Block        byte/block           1,024
+    Dynamic Shared Memory Per Block       byte/block               0
+    Static Shared Memory Per Block        byte/block               0
+    # SMs                                         SM              56
+    Threads                                   thread         393,216
+    Uses Green Context                                             0
+    Waves Per SM                                                4.57
+    -------------------------------- --------------- ---------------
+
+    Section: Occupancy
+    ------------------------------- ----------- ------------
+    Metric Name                     Metric Unit Metric Value
+    ------------------------------- ----------- ------------
+    Block Limit SM                        block           16
+    Block Limit Registers                 block           12
+    Block Limit Shared Mem                block           16
+    Block Limit Warps                     block           12
+    Theoretical Active Warps per SM        warp           48
+    Theoretical Occupancy                     %          100
+    Achieved Occupancy                        %        86.78
+    Achieved Active Warps Per SM           warp        41.65
+    ------------------------------- ----------- ------------
+
+    OPT   Est. Speedup: 12.38%                                                                                          
+          The difference between calculated theoretical (100.0%) and measured achieved occupancy (86.8%) can be the     
+          result of warp scheduling overheads or workload imbalances during the kernel execution. Load imbalances can   
+          occur between warps within a block as well as across blocks of the same kernel. See the CUDA Best Practices   
+          Guide (https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html#occupancy) for more details on     
+          optimizing occupancy.                                                                                         
+
+    Section: GPU and Memory Workload Distribution
+    -------------------------- ----------- ------------
+    Metric Name                Metric Unit Metric Value
+    -------------------------- ----------- ------------
+    Average DRAM Active Cycles       cycle 1,756,681.60
+    Total DRAM Elapsed Cycles        cycle   20,049,920
+    Average L1 Active Cycles         cycle   251,355.38
+    Total L1 Elapsed Cycles          cycle   14,272,358
+    Average L2 Active Cycles         cycle   268,905.25
+    Total L2 Elapsed Cycles          cycle   11,139,320
+    Average SM Active Cycles         cycle   251,355.38
+    Total SM Elapsed Cycles          cycle   14,272,358
+    Average SMSP Active Cycles       cycle   248,710.68
+    Total SMSP Elapsed Cycles        cycle   57,089,432
+    -------------------------- ----------- ------------
+
+    Section: Source Counters
+    ------------------------- ----------- ------------
+    Metric Name               Metric Unit Metric Value
+    ------------------------- ----------- ------------
+    Branch Instructions Ratio           %         0.06
+    Branch Instructions              inst      516,096
+    Branch Efficiency                   %           96
+    Avg. Divergent Branches                      54.86
+    ------------------------- ----------- ------------
+

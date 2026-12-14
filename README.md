@@ -56,6 +56,9 @@ GPU time per call (median of 200), effective bandwidth = analytic minimum bytes 
 | bias+GELU forward | 527.36 µs (GELU alone: 256.00) | 254.98 µs | **258.05 µs** | 91.4% | 2.04× (0.99× of GELU alone) | 0.99× |
 | bias+GELU backward | 516.10 µs | 505.86 µs | **397.31 µs** | 89.1% | 1.30× | 1.27× |
 
+Nsight Compute confirms the byte counts behind these bandwidths: the fused kernels' DRAM traffic is
+0.99–1.03× the analytic minimum, so effective bandwidth here is real DRAM bandwidth (§2, *Nsight Compute*).
+
 ![kernel times](results/kernel_times.png)
 ![roofline](results/roofline.png)
 
@@ -74,8 +77,11 @@ mostly memory-bound. Three profile findings shaped the kernels:
    inside the cuBLAS GEMM epilogue. A fused bias+GELU *forward* therefore cannot beat eager GELU. The
    only removable traffic is the separate bias-gradient reduction in backward, which re-reads `dz`:
    ~1.6 ms/step (0.7%) on gpt2_124m. That is why bias+GELU contributes little end to end.
-3. **LayerNorm had headroom** (eager: 79% of peak forward, 65% backward-dx) and the separate residual adds
-   cost a full extra pass over the fp32 residual stream in forward and backward.
+3. **LayerNorm had headroom** (eager: 79% of peak forward, 65% backward-dx, as analytic bytes / nsys time)
+   and the separate residual adds cost a full extra pass over the fp32 residual stream in forward and
+   backward. Nsight Compute later refined the backward figure: eager's `layer_norm_grad_input` kernel runs at
+   92.9% of peak DRAM throughput but reads 123.1 MB where its inputs (`dy`, `x`) total 75.5 MB. Its headroom
+   was excess traffic, not idle bandwidth ([`results/ncu_summary.md`](results/ncu_summary.md)).
 
 GPU time per step by category, eager → fused, and compile → fused+compile
 ([`results/m5_breakdown.md`](results/m5_breakdown.md)):
@@ -140,6 +146,52 @@ At the gpt2 autocast shapes:
 | residual+LN backward | 431.10 µs (54.8%) | 273.41 µs (86.4%) | register-resident row + fused dγ/dβ partials |
 | bias+GELU forward | 431.10 µs (54.7%) | 258.05 µs (91.4%) | 16-byte vector loads vs scalar bf16 + per-element modulo |
 | bias+GELU backward | 1474.56 µs (24.0%) | 397.31 µs (89.1%) | fused bias reduction vs. a one-thread-per-column row sum |
+
+### Nsight Compute: before / after (M6)
+
+`ncu --set full` on every variant at the same gpt2 autocast shapes, one run per case
+([`scripts/profile_ncu_kernels.sh`](scripts/profile_ncu_kernels.sh) →
+[`results/ncu_summary.md`](results/ncu_summary.md); per-kernel details pages, the text form of the ncu
+GUI's "screenshots", in [`results/ncu/`](results/ncu/)). Each cell gives **DRAM bytes ÷ analytic minimum ·
+DRAM throughput as % of peak** (ncu's peak is 638.4 GB/s), summed over all of the case's kernels:
+
+| | eager | torch.compile | fused (naive) | **fused** |
+|---|---|---|---|---|
+| residual+LN forward | 1.98× · 84.3% | 0.99× · 91.8% | 0.99× · 54.8% | **0.99× · 91.8%** |
+| residual+LN backward | 3.05× · 89.0% | 1.06× · 44.6% | 1.38× · 56.6% | **1.03× · 83.6%** |
+| bias+GELU forward | 1.99× · 78.2% (GELU alone: 0.99× · 92.5%) | 0.99× · 91.2% | 1.00× · 38.7% | **0.99× · 89.4%** |
+| bias+GELU backward | 1.34× · 90.3% | 1.33× · 93.2% | 1.34× · 22.6% | **1.01× · 87.1%** |
+
+![ncu before/after](results/ncu_before_after.png)
+
+ncu runs with the SM clock locked to base (1009–1047 MHz; the DRAM clock is not reduced), so these
+throughputs are not those of the CUDA-event tables above, and ncu times are compared only with each other.
+
+- **Eager is slow because it moves more bytes, not because its kernels are inefficient.** Its kernels run
+  at 78–90% of peak DRAM throughput but move 1.3–3.1× the minimum: separate residual add, LN and bf16-cast
+  kernels in forward; five kernels in LN backward. The fused kernels move at most 1.03× the minimum at
+  84–92% of peak. Fusion's gain over eager is the byte reduction.
+- **Against torch.compile, the forwards are the same kernel in effect.** Inductor's Triton kernel for
+  residual+LN forward moves the same bytes at the same throughput (ncu time 191.3 vs 191.4 µs), which is
+  why fused only ties compile there. In **LN backward**, Inductor moves nearly minimal bytes (1.06×) but is
+  latency-bound: its per-row kernel runs at 24% occupancy with issue slots 10% busy and reaches 49% of
+  peak. dγ/dβ then go to two reduce kernels of 6 blocks each (34.0 and 34.8 µs at 11% of peak). The fused
+  backward reaches 85% of peak in its main kernel and finishes dγ/dβ in an 11.6 µs column reduce: ncu
+  time 292.0 vs 562.0 µs. In **GELU backward**, Inductor writes `dz` and re-reads it for the bias sum
+  (1.33× bytes); the fused kernel reduces from registers (1.01×).
+- **Occupancy was not the target.** The fused LN backward uses 189 registers per thread, for 16.5%
+  achieved occupancy, and still reaches 85.3% of peak DRAM throughput: each warp holds a whole row in
+  registers, so enough bytes are in flight.
+- **Why the naive kernels lose:**
+  - *residual+LN forward:* minimal DRAM bytes, but the block-per-row kernel executes 7.7× the
+    instructions of the fused one (40.8 M vs 5.3 M). Its re-reads of `x + h` hit in cache, so they don't
+    show in DRAM bytes, but the SM is 88% busy while DRAM throughput is 55%.
+  - *bias+GELU forward:* 2.5× the instructions (101.4 M vs 40.8 M; scalar 2-byte loads, a modulo per
+    element). Issue slots are 72% busy: instruction-bound.
+  - *bias+GELU backward:* the row sum for the bias gradient runs one thread per column, 12 blocks on 56
+    SMs. That kernel takes 1412.7 of the 2105.2 µs at 8.5% of peak.
+  - *residual+LN backward:* re-reads give 1.38× the minimum bytes, and dγ/dβ use a separate 24-block kernel
+    (42% of peak).
 
 ## 3. Correctness
 
@@ -279,11 +331,13 @@ profile's GPU window is within 5% of the timed step):
     (≈ 2 µs = event overhead).
 - **Clocks were not locked** (no root on this machine). The host is shared and often CPU-loaded, which is
   why shakespeare_char shows wide run-to-run ranges; gpt2_124m is stable to ±0.5%.
-- **Nsight Compute could not be used.** GPU performance counters are admin-only on this host
-  (`ERR_NVGPUCTRPERM`). Bandwidth figures are analytic minimum bytes / measured time and have **not**
-  been cross-checked against `dram__bytes`. [`scripts/profile_ncu.sh`](scripts/profile_ncu.sh) is ready
-  for when an admin sets `NVreg_RestrictProfilingToAdminUsers=0`. ncu before/after screenshots are
-  therefore missing.
+- **Nsight Compute needs root here** (GPU performance counters are admin-only); the ncu runs were made
+  with `sudo`. Effective bandwidths in the timing tables are analytic minimum bytes / CUDA-event time;
+  ncu's `dram__bytes` agrees with the analytic count for the fused kernels (0.99–1.03×). ncu runs at base
+  SM clock, so its durations and throughputs are kept in separate tables from CUDA-event timings.
+  ncu's cache flush before each kernel makes its byte counts cold-cache; every tensor here is far larger
+  than the 5 MB L2. "Screenshots" are the text details pages in `results/ncu/`; the GUI isn't available
+  on this headless host.
 - gpt2_124m runs on tiny-shakespeare tokenized with GPT-2 BPE (OpenWebText does not fit on this disk):
   step time doesn't depend on token content. Both configs use `bias=True` (GPT-2 architecture; nanoGPT's
   `train.py` default is `bias=False`), `dropout=0`, and one micro-batch per step.
@@ -306,6 +360,7 @@ CUDA_VISIBLE_DEVICES=0,1 torchrun --standalone --nproc_per_node=2 bench/bench_al
 CUDA_VISIBLE_DEVICES=0,1 torchrun --standalone --nproc_per_node=2 bench/check_ddp_grads.py  # DDP correctness
 TAG="M7c ddp" scripts/run_ddp.sh && python bench/summarize_ddp.py --note-prefix "M7c ddp"   # 1 vs 2 GPUs
 scripts/profile_nsys_ddp.sh gpt2_124m fused overlap && python bench/analyze_ddp_nsys.py    # overlap timeline
+sudo scripts/profile_ncu_kernels.sh && python bench/summarize_ncu.py   # ncu before/after (needs counters)
 python bench/plot_results.py                             # figures
 ```
 
@@ -315,6 +370,6 @@ python bench/plot_results.py                             # figures
     csrc/       residual_layernorm.cu, bias_gelu.cu, common.cuh, bindings.cpp
     fused_ops/  ops.py: autograd Functions + torch.library custom ops, PyTorch references
     tests/      pytest correctness (fp32/bf16/fp64 gradcheck, compile path)
-    bench/      bench_e2e, bench_kernels, analyze_nsys, compare_losses, grad_perturbation, plots
-    scripts/    profile_nsys.sh, profile_ncu.sh, run_e2e.sh, loss_match*.sh
+    bench/      bench_e2e, bench_kernels, ncu_kernels, summarize_ncu, analyze_nsys, compare_losses, grad_perturbation, plots
+    scripts/    profile_nsys.sh, profile_ncu.sh, profile_ncu_kernels.sh, run_e2e.sh, loss_match*.sh
     results/    CSVs, markdown summaries, figures (all numbers in this README come from here)

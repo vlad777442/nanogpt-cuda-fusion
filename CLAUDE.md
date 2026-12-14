@@ -44,7 +44,8 @@ The point of the project is **measured, explainable results**. Correctness first
 - Python env: `.venv` → symlink to `/data/vesaulov1/venvs/nanogpt-fusion` (root fs is ~full; venv lives on /data).
   System Python 3.10 + torch 2.14.1+cu126; nvcc 12.6 at `/usr/local/cuda-12.6` (note `/usr/local/cuda` → 12.2,
   and `~/local/bin/python3` has no ssl module — don't use it). For pip installs: `TMPDIR=/data/vesaulov1/tmp pip install --no-cache-dir ...`.
-- No root: clocks cannot be locked (`clock_locked=no` in every row).
+- No root for Claude: clocks cannot be locked (`clock_locked=no` in every row). ncu needs counters → the user runs
+  `sudo scripts/profile_ncu_kernels.sh` (ncu at /usr/local/cuda-12.6/bin/ncu, not on PATH).
 - The host is shared and often CPU-loaded (other users, `kcompactd`). The small shakespeare_char config is
   sensitive to host stalls (step time p10 ~35.5 ms is the GPU-bound floor; runs under load drift to 45+ ms).
   Protocol: pin to GPU0-local cores (`taskset -c 0,2,4,6,8,10`), ≥3 repeats interleaved across modes,
@@ -142,13 +143,13 @@ path is slower than `torch.compile`, say so in the README and explain why.
 ## Milestones
 
 - [x] M0: nanoGPT runs on A4500; eager baseline logged for shakespeare_char and gpt2_124m (bf16)
-- [~] M1: nsys timeline + top-kernel table (done, results/m1_*.md); ncu reports on top 3–4 memory-bound kernels (BLOCKED: counter permission)
+- [x] M1: nsys timeline + top-kernel table (results/m1_*.md); ncu reports on the eager LN/GELU/bias-reduce kernels at training shapes (results/ncu_summary.md)
 - [x] M2: bias+GELU fwd/bwd, naive + optimized, tests pass, kernel bench logged
 - [x] M3: residual+LN forward (PyTorch backward), tests pass, kernel bench logged
 - [x] M4: residual+LN backward, gradcheck passes
 - [x] M5: end-to-end eager vs fused vs compile vs fused+compile; loss-curve overlay
       (50-step loss gate fails as literally specified on shakespeare_char; see README §3 / results/loss_match*.md)
-- [~] M6: README with roofline plot, ncu before/after screenshots, results tables (ncu screenshots blocked)
+- [x] M6: README with roofline plot, ncu before/after (results/ncu_summary.md, ncu_before_after.png; text details pages in results/ncu/ stand in for GUI screenshots), results tables
 - [x] M7 (optional): 2-GPU DDP — nsys view of NCCL all-reduce overlap with backward;
       check `nvidia-smi topo -m` (NVLink vs PCIe)
 
