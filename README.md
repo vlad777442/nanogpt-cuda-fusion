@@ -31,8 +31,10 @@ steps). The table gives the median of the per-run medians; the range is min..max
   kernels (see below).
 - **shakespeare_char eager-mode fused is *slower* than eager (0.945×).** This small config is
   host-bound on this machine. The fused kernels cut GPU time per step from 34.20 to 28.46 ms
-  (nsys), but the GPU is then idle 25% of the step waiting for the CPU (Python + launches ≈ 25 ms
-  of CPU per step, plus data loading). Eager's p10 step time is its GPU floor (35.42 ms); fused's p10 is
+  (nsys), but the GPU is then idle 25% of the step waiting for the CPU. Enqueueing one step takes
+  ~31–33 ms of CPU for eager and fused alike at host load ≈ 27, plus data loading
+  ([`results/cpu_overhead.md`](results/cpu_overhead.md)). That is above fused's GPU time but below
+  eager's. Eager's p10 step time is its GPU floor (35.42 ms); fused's p10 is
   30.22 ms, the speed it reaches when the host keeps up. With `torch.compile`, which removes most
   of the CPU overhead, the fused ops give 1.055× over compile.
 - **Ablation:** almost all of the eager-mode gain is residual+LN (fused[ln] 217.38 ms vs
@@ -119,9 +121,10 @@ followed by a LayerNorm becomes one `fused_residual_ln` call: `ln_2` in each blo
 **Two call paths** ([`fused_ops/ops.py`](fused_ops/ops.py)): under `torch.compile`, the kernels are
 `torch.library.custom_op`s with fake implementations and registered autograd, so the compiler sees
 opaque nodes and fuses around them (no graph breaks; tests compile with `fullgraph=True`). In eager mode,
-a plain `autograd.Function` calls the extension directly. The custom-op path measured **~104 µs of CPU
-per call** vs ~25 µs for the Function, which made host-bound runs slower (the first M5 run, rows tagged
-`M5` in `results/e2e.csv`, was superseded by `M5b` after this fix).
+a plain `autograd.Function` calls the extension directly. The custom-op path costs **103.1 µs of CPU per
+call** vs 59.0 µs for the Function, the same as eager `x + h; layer_norm` at 59.8 µs (host load ≈ 27,
+[`results/cpu_overhead.md`](results/cpu_overhead.md)). The custom-op overhead made host-bound runs slower:
+the first M5 run, rows tagged `M5` in `results/e2e.csv`, was superseded by `M5b` after this fix.
 
 ### Naive vs optimized
 
@@ -178,8 +181,10 @@ At the gpt2 autocast shapes:
     - fused's 50-step deviation is no larger than compile's in 4 of 5 seeds;
     - the mean signed difference changes sign across seeds (no systematic bias);
     - the 5000-step curves overlay.
-  - The source is the LN forward: a few bf16-rounded `y` elements land one ulp away from eager's.
-    The GELU path alone differs from eager by only 3e-5 relative.
+  - The perturbation comes from the LN path: its step-0 forward loss already differs by 4.7e-5, while
+    the GELU path alone differs from eager by only 3e-5 relative in gradients. The likely mechanism
+    (not separately measured) is that a few bf16-rounded `y` elements land one ulp away from eager's,
+    because the fp32 values before rounding differ in their last bits.
 
 ## 4. Methodology and caveats
 
@@ -203,7 +208,7 @@ At the gpt2 autocast shapes:
   step time doesn't depend on token content. Both configs use `bias=True` (GPT-2 architecture; nanoGPT's
   `train.py` default is `bias=False`), `dropout=0`, and one micro-batch per step.
 - Eager PyTorch is not bit-reproducible by default (atomics in backward). `bench_e2e.py --deterministic`
-  makes it so, at ~8% speed, and is used only for loss comparisons.
+  makes it so, at some speed cost, and is used only for loss comparisons.
 
 ## Reproduce
 

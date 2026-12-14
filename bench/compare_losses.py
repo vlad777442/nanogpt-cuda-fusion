@@ -71,11 +71,16 @@ def converge():
     d = os.path.join(RES, "converge")
     runs = {k: load(os.path.join(d, f"shakespeare_char_{k}.csv")) for k in ("eager", "fused")}
     fig, ax = plt.subplots(figsize=(8, 4.5))
+    colors = {"eager": "#257de0", "fused": "#00b894"}  # dataviz reference palette slots 1 and 3
     for k, st in (("eager", "-"), ("fused", "--")):
         df = runs[k]
-        ax.plot(df["step"], df["loss"].rolling(50, min_periods=1).mean(), st, lw=1, label=f"{k} train (50-step mean)")
+        ax.plot(df["step"], df["loss"].rolling(50, min_periods=1).mean(), st, lw=1.5, color=colors[k],
+                label=f"{k} train (50-step mean)")
         v = df[df["val_loss"].notna() & (df["val_loss"].astype(str) != "")]
-        ax.plot(v["step"], v["val_loss"].astype(float), st, marker="o", ms=3, label=f"{k} val")
+        ax.plot(v["step"], v["val_loss"].astype(float), st, marker="o", ms=4, lw=2, color=colors[k],
+                mec="white", label=f"{k} val")
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
     ax.set(title="shakespeare_char convergence: eager vs fused (bf16 autocast, same seed)",
            xlabel="step", ylabel="loss")
     ax.legend()

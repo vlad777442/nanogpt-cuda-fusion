@@ -50,7 +50,7 @@ The point of the project is **measured, explainable results**. Correctness first
   Protocol: pin to GPU0-local cores (`taskset -c 0,2,4,6,8,10`), ≥3 repeats interleaved across modes,
   report median-of-run-medians with min/max (`bench/summarize_e2e.py`). gpt2_124m is stable (±0.5%).
 - Eager is NOT bit-reproducible by default (atomics in embedding/attention/cuBLAS backward). For loss-matching
-  runs use `bench_e2e.py --deterministic` (bit-identical across runs, ~8% slower — never use for timing).
+  runs use `bench_e2e.py --deterministic` (bit-identical across runs, slower — never use for timing).
 - gpt2_124m benchmarks use tiny-shakespeare with GPT-2 BPE (`nanogpt/data/shakespeare`), not OpenWebText.
   Both configs use bias=True, dropout=0.0, grad_accum=1 (see header of `bench/bench_e2e.py`).
 
@@ -143,11 +143,12 @@ path is slower than `torch.compile`, say so in the README and explain why.
 
 - [x] M0: nanoGPT runs on A4500; eager baseline logged for shakespeare_char and gpt2_124m (bf16)
 - [~] M1: nsys timeline + top-kernel table (done, results/m1_*.md); ncu reports on top 3–4 memory-bound kernels (BLOCKED: counter permission)
-- [ ] M2: bias+GELU fwd/bwd, naive + optimized, tests pass, kernel bench logged
-- [ ] M3: residual+LN forward (PyTorch backward), tests pass, kernel bench logged
-- [ ] M4: residual+LN backward, gradcheck passes
-- [ ] M5: end-to-end eager vs fused vs compile vs fused+compile; loss-curve overlay
-- [ ] M6: README with roofline plot, ncu before/after screenshots, results tables
+- [x] M2: bias+GELU fwd/bwd, naive + optimized, tests pass, kernel bench logged
+- [x] M3: residual+LN forward (PyTorch backward), tests pass, kernel bench logged
+- [x] M4: residual+LN backward, gradcheck passes
+- [x] M5: end-to-end eager vs fused vs compile vs fused+compile; loss-curve overlay
+      (50-step loss gate fails as literally specified on shakespeare_char; see README §3 / results/loss_match*.md)
+- [~] M6: README with roofline plot, ncu before/after screenshots, results tables (ncu screenshots blocked)
 - [ ] M7 (optional): 2-GPU DDP — nsys view of NCCL all-reduce overlap with backward;
       check `nvidia-smi topo -m` (NVLink vs PCIe)
 
